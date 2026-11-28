@@ -1,0 +1,253 @@
+"""Recomendação de adubação para sorgo granífero — app Streamlit."""
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import requests
+import streamlit as st
+
+from sorgo import chuva, municipios
+from sorgo.recomendacao import (EXPORTACAO, EXTRACAO, EXPORTACAO_ANTECESSORA, Entrada,
+                                produtos, recomendar, sistema_para)
+
+st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾", layout="wide")
+
+UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
+       "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+ANTECESSORAS = {"soja": "Soja", "milho": "Milho", "feijao": "Feijão", "algodao": "Algodão",
+                "pasto": "Pastagem / braquiária", "pousio": "Pousio", "outra": "Outra"}
+
+
+@st.cache_data
+def lista_municipios():
+    return municipios.carregar()
+
+
+@st.cache_data(ttl=7 * 24 * 3600, show_spinner=False)
+def serie_nasa(lat: float, lon: float, ini: date, fim: date):
+    # Cache por coordenada e período: evita repetir a mesma consulta na NASA POWER.
+    return chuva.baixar_nasa(lat, lon, ini, fim)
+
+
+def proximo_20_fev(hoje: date) -> date:
+    d = date(hoje.year, 2, 20)
+    return d if d >= hoje else date(hoje.year + 1, 2, 20)
+
+
+st.title("Recomendação de adubação — sorgo granífero")
+st.caption("N, P₂O₅ e K₂O a partir do local, da análise de solo, da meta de produtividade, da cultura "
+           "anterior e da chuva histórica do município. Os valores iniciais são um exemplo. "
+           "Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsável.")
+
+entrada, saida = st.columns([1.1, 1], gap="large")
+
+with entrada:
+    t1, t2, t3, t4 = st.tabs(["1. Local e chuva", "2. Análise de solo", "3. Meta e antecessora", "4. Fertilizantes"])
+
+    with t1:
+        c1, c2 = st.columns(2)
+        uf = c1.selectbox("Estado", UFS, index=UFS.index("GO"))
+        muns = municipios.por_uf(lista_municipios(), uf)
+        nomes = [m["municipio"] for m in muns]
+        mun_nome = c2.selectbox("Município", nomes, index=nomes.index("Rio Verde") if "Rio Verde" in nomes else 0)
+        mun = muns[nomes.index(mun_nome)]
+        c1, c2, c3 = st.columns(3)
+        epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
+        sis_escolha = c2.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
+                                   format_func={"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}.get)
+        st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_escolha) == "cerrado"
+                   else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
+        c1, c2, c3 = st.columns(3)
+        plantio = c1.date_input("Data de plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
+        ciclo = int(c2.number_input("Ciclo até a maturação (dias)", 60, 200, 115,
+                                    help="Depende do híbrido: use o informado pela empresa de sementes."))
+        anos = int(c3.number_input("Anos de histórico", 3, 45, 20))
+        with st.expander(f"Coordenadas: {mun['lat']:.4f}, {mun['lon']:.4f} (sede do município) — ajustar"):
+            ca, cb = st.columns(2)
+            lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
+            lon = cb.number_input("Longitude", value=mun["lon"], format="%.4f", key=f"lon_{mun['codigo_ibge']}")
+        c1, c2 = st.columns(2)
+        dem_min = c1.number_input("Demanda hídrica de referência — mínimo (mm)", 0, 1500, 450)
+        dem_max = c2.number_input("Demanda hídrica de referência — máximo (mm)", 0, 1500, 550)
+        with st.expander("Usar dados de estação ou pluviômetro em vez da NASA"):
+            arq = st.file_uploader("CSV com coluna de data e coluna de chuva (mm)", type=["csv", "txt"])
+
+    with t2:
+        c1, c2, c3 = st.columns(3)
+        argila = c1.number_input("Argila (%)", 0.0, 100.0, 45.0, 1.0)
+        extrator = c2.selectbox("Extrator de P", ["mehlich", "resina"], format_func={"mehlich": "Mehlich-1", "resina": "Resina"}.get)
+        p = c3.number_input("P (mg/dm³)", 0.0, 500.0, 7.0, 0.1)
+        c1, c2, c3 = st.columns(3)
+        k_val = c1.number_input("K", 0.0, 2000.0, 55.0, 1.0)
+        k_un = c2.selectbox("Unidade de K", ["mg/dm³", "cmolc/dm³", "mmolc/dm³"])
+        k_mg = k_val * {"mg/dm³": 1, "cmolc/dm³": 391, "mmolc/dm³": 39.1}[k_un]
+        zn = c3.number_input("Zn (mg/dm³, Mehlich-1)", 0.0, 100.0, 1.4, 0.1)
+        c1, c2, c3 = st.columns(3)
+        ca_ = c1.number_input("Ca (cmolc/dm³)", 0.0, 30.0, 2.8, 0.1)
+        mg_ = c2.number_input("Mg (cmolc/dm³)", 0.0, 30.0, 0.9, 0.1)
+        hal = c3.number_input("H+Al (cmolc/dm³)", 0.0, 30.0, 4.2, 0.1)
+        st.markdown("**Subsuperfície (20–40 cm) e calagem**")
+        c1, c2, c3, c4 = st.columns(4)
+        ca2 = c1.number_input("Ca 20–40 (cmolc/dm³)", 0.0, 30.0, 0.6, 0.1)
+        m2 = c2.number_input("m% 20–40", 0.0, 100.0, 15.0, 1.0)
+        v2 = c3.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).")
+        prnt = c4.number_input("PRNT (%)", 1.0, 150.0, 85.0, 1.0)
+
+    with t3:
+        c1, c2, c3 = st.columns(3)
+        prod = c1.number_input("Produtividade esperada (t/ha)", 0.5, 15.0, 5.0, 0.1)
+        nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], format_func=lambda x: f"{x}% do potencial")
+        anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1))
+        st.markdown("**Cultura antecessora**")
+        c1, c2, c3, c4 = st.columns(4)
+        ant = c1.selectbox("Cultura", list(ANTECESSORAS), format_func=ANTECESSORAS.get)
+        ya = c2.number_input("Produtividade (t/ha)", 0.0, 20.0, 3.8, 0.1)
+        pa = c3.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0)
+        ka = c4.number_input("K₂O aplicado (kg/ha)", 0.0, 500.0, 80.0, 5.0)
+        ref = EXPORTACAO_ANTECESSORA.get(ant)
+        c1, c2, c3 = st.columns(3)
+        epa = c1.number_input("Exportação P₂O₅ (kg/t)", 0.0, 100.0, float(ref["P2O5"]) if ref else 0.0, 0.1,
+                              key=f"epa_{ant}", help="Padrão: Embrapa (soja e milho). Para outras, informe.")
+        eka = c2.number_input("Exportação K₂O (kg/t)", 0.0, 100.0, float(ref["K2O"]) if ref else 0.0, 0.1, key=f"eka_{ant}")
+        depois = c3.selectbox("Análise de solo feita", [False, True],
+                              format_func=lambda x: "Depois da colheita da antecessora" if x else "Antes da antecessora")
+        c1, c2, c3 = st.columns(3)
+        apr = c1.number_input("Aproveitamento do saldo (%)", 0, 100, 50, 5, help="Premissa, não é valor oficial.")
+        s_ant = c2.selectbox("Antecessora recebeu S neste ano?", [False, True], format_func=lambda x: "Sim" if x else "Não")
+        n_adj = c3.number_input("Ajuste manual de N (kg/ha, ±)", -100.0, 100.0, 0.0, 5.0)
+
+    with t4:
+        c1, c2 = st.columns(2)
+        modo = c1.radio("Modo", ["formulado", "simples"], format_func={"formulado": "Formulado NPK + complementos", "simples": "Fontes simples"}.get)
+        formulado = c2.text_input("Formulado (N-P₂O₅-K₂O)", "08-28-16")
+        c1, c2, c3 = st.columns(3)
+        fonte_p = c1.selectbox("Fonte de P (simples)", [52, 46, 18], format_func={52: "MAP (11-52)", 46: "Superfosfato triplo (46%)", 18: "Superfosfato simples (18%)"}.get)
+        fonte_n = c2.selectbox("Fonte de N em cobertura", [45, 20], format_func={45: "Ureia (45% N)", 20: "Sulfato de amônio (20% N)"}.get)
+        kcl = c3.number_input("KCl (% K₂O)", 1.0, 100.0, 60.0, 1.0)
+        st.caption("Garantias padrão de mercado; confira a do seu produto.")
+
+# --------------------------------------------------------------------- cálculos
+e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=extrator, p=p, k_mg_dm3=k_mg,
+            ca=ca_, mg=mg_, h_al=hal, zn=zn, ca_subsuperficie=ca2, m_subsuperficie=m2, v_desejado=v2, prnt=prnt,
+            produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
+            prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
+            exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
+            analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj)
+r = recomendar(e)
+linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
+
+# chuva
+est, fonte_chuva, erro_chuva = None, "", ""
+try:
+    if arq is not None:
+        serie = chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace"))
+        fonte_chuva = f"arquivo {arq.name}"
+    else:
+        ini, fim = chuva.periodo_download(plantio, ciclo, anos)
+        with st.spinner("Buscando chuva diária na NASA POWER…"):
+            serie = serie_nasa(round(lat, 4), round(lon, 4), ini, fim)
+        fonte_chuva = "NASA POWER (PRECTOTCORR)"
+    est = chuva.estatisticas(serie, plantio, ciclo)
+except requests.RequestException as ex:
+    erro_chuva = f"Não consegui acessar a NASA POWER agora ({ex.__class__.__name__}). Tente de novo ou envie um CSV."
+except ValueError as ex:
+    erro_chuva = str(ex)
+
+alertas = list(r.alertas) + alertas_prod
+if est and dem_min:
+    if est.mediana < dem_min:
+        alertas.insert(0, f"Chuva mediana no ciclo ({est.mediana:.0f} mm) abaixo da demanda de referência "
+                          f"({dem_min}–{dem_max} mm). Avalie meta mais conservadora, outra data de plantio ou híbrido "
+                          "mais precoce, e confira o ZARC do município.")
+    elif est.ano_seco < dem_min:
+        alertas.insert(0, f"Em ano seco (1 em 5) a chuva no ciclo cai para {est.ano_seco:.0f} mm, abaixo de "
+                          f"{dem_min} mm. A meta de {prod:.1f} t/ha tem risco nesses anos.")
+
+n_total = n_sem + r.n_cobertura
+
+# --------------------------------------------------------------------- saída
+with saida:
+    st.subheader(f"Recomendação para {prod:.1f} t/ha — {mun_nome}/{uf}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("N total (kg/ha)", f"{n_total:.0f}", f"{n_sem:.0f} semeadura + {r.n_cobertura:.0f} cobertura", delta_color="off")
+    c2.metric("P₂O₅ (kg/ha)", f"{r.p2o5:.0f}", f"classe {r.classe_p}", delta_color="off")
+    c3.metric("K₂O (kg/ha)", f"{r.k2o:.0f}", f"classe {r.classe_k}", delta_color="off")
+
+    st.markdown("**Produtos (kg/ha)**")
+    st.dataframe(pd.DataFrame([(a, b, round(c)) for a, b, c in linhas], columns=["Quando", "Produto", "kg/ha"]),
+                 hide_index=True)
+
+    st.markdown("**Outros pontos**")
+    outros = [
+        ("Calagem", f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
+        ("Gesso", "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
+         if r.gesso_indicado else "Sem indicação pelos critérios de 20–40 cm."),
+        ("Enxofre", f"{r.s_kg_ha:.0f} kg/ha de S por ano" if r.s_kg_ha else "Antecessora já recebeu S: sem dose extra."),
+        ("Zinco", "1 a 2 kg/ha de Zn (Zn < 1 mg/dm³)" if r.zn_kg_ha != "0" else f"Zn {zn:.1f} mg/dm³: sem dose."),
+    ]
+    st.dataframe(pd.DataFrame(outros, columns=["Item", "Recomendação"]), hide_index=True)
+
+    for a in alertas:
+        st.warning(a)
+
+    st.markdown("**Balanço do sorgo (kg/ha)**")
+    bal = pd.DataFrame({
+        "Recomendado": [n_total, r.p2o5, r.k2o],
+        "Exportação nos grãos": [prod * EXPORTACAO["N"], prod * EXPORTACAO["P2O5"], prod * EXPORTACAO["K2O"]],
+        "Extração total": [prod * EXTRACAO["N"], prod * EXTRACAO["P2O5"], prod * EXTRACAO["K2O"]],
+    }, index=["N", "P₂O₅", "K₂O"]).round(0).astype(int)
+    st.dataframe(bal)
+    st.caption("O sorgo exporta pouco K nos grãos e devolve boa parte pela palhada (Coelho, 2023).")
+
+    with st.expander("Memória de cálculo"):
+        for m in r.memoria:
+            st.markdown(f"- {m}")
+
+    relatorio = "\n".join([
+        f"Sorgo granífero — {mun_nome}/{uf} — plantio {plantio:%d/%m/%Y} ({epoca})",
+        f"Meta: {prod:.1f} t/ha",
+        f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
+        *[f"{a}: {b} {c:.0f} kg/ha" for a, b, c in linhas],
+        *[f"{a}: {b}" for a, b in outros],
+        (f"Chuva no ciclo ({len(est.totais)} anos, {fonte_chuva}): mediana {est.mediana:.0f} mm, "
+         f"ano seco {est.ano_seco:.0f} mm") if est else "",
+        "", "Alertas:", *[f"- {a}" for a in alertas],
+        "", "Memória de cálculo:", *[f"- {m}" for m in r.memoria],
+    ])
+    st.download_button("Baixar recomendação (.txt)", relatorio, file_name=f"adubacao_sorgo_{mun_nome}.txt")
+
+# --------------------------------------------------------------------- chuva
+st.divider()
+st.subheader(f"Chuva histórica na janela do ciclo — {mun_nome}/{uf}")
+if erro_chuva:
+    st.error(erro_chuva)
+elif est:
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Média (mm)", f"{est.media:.0f}")
+    c2.metric("Mediana (mm)", f"{est.mediana:.0f}")
+    c3.metric("Ano seco, 1 em 5 (mm)", f"{est.ano_seco:.0f}")
+    c4.metric(f"Anos abaixo de {dem_min} mm", f"{est.anos_abaixo(dem_min)} de {len(est.totais)}")
+    st.caption(f"{len(est.totais)} anos ({est.anos[0]}–{est.anos[-1]}), {ciclo} dias a partir de "
+               f"{plantio:%d}/{MESES[plantio.month - 1]}. Fonte: {fonte_chuva}"
+               f"{f'; {est.anos_descartados} ano(s) descartados por falha nos dados' if est.anos_descartados else ''}.")
+    g1, g2 = st.columns([2, 1])
+    g1.bar_chart(pd.DataFrame({"Chuva no ciclo (mm)": est.totais}, index=[str(a) for a in est.anos]))
+    g2.dataframe(pd.DataFrame({"Mês": [MESES[m - 1] for m in est.mensal],
+                               "Média (mm)": [round(v) for v in est.mensal.values()]}),
+                 hide_index=True)
+    st.caption("Total de chuva não é balanço hídrico: não considera armazenamento do solo, distribuição nem perdas. "
+               "Para risco por data de plantio, a referência oficial é o ZARC do MAPA.")
+
+with st.expander("Fontes e premissas"):
+    st.markdown("""
+- **Exportação e extração do sorgo**: Coelho, A. M. *Extração, exportação e ciclagem de nutrientes por híbridos de sorgo granífero*. Embrapa Milho e Sorgo, Comunicado Técnico 258, 2023.
+- **Sistema MG**: Embrapa Milho e Sorgo, Sistema de Produção 2 (9ª ed., 2015), citando a CFSEMG (Alvarez V. et al., 1999).
+- **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 (Sousa, Lobato et al.). K no Cerrado usa as classes da CFSEMG.
+- **Antecessora**: soja 15 kg P₂O₅/t e 20 kg K₂O/t; milho 5 kg P₂O₅/t e 3,7 kg K₂O/t (Embrapa CT 33 e CT 142).
+- **Chuva**: NASA POWER, PRECTOTCORR (grade de satélite/reanálise, não substitui pluviômetro local). Demanda de referência 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
+- **Coordenadas**: sede do município, base kelvins/municipios-brasileiros (MIT).
+- **Premissas não oficiais**: aproveitamento de 50% do saldo da antecessora; N de semeadura com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção 5 kg/t entre 6 e 8 t/ha.
+- **Fora do escopo**: tabelas oficiais de SP, PR, RS/SC e de outros estados; dose de gesso; boro.
+""")

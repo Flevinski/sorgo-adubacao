@@ -1,0 +1,55 @@
+import pytest
+
+from sorgo.recomendacao import (Entrada, classe_k_mg, classe_p_cerrado, classe_p_mg,
+                                produtos, recomendar)
+
+
+def test_exemplo_cerrado_bate_com_a_pagina():
+    # Mesmo exemplo da calculadora em HTML: GO, argila 45%, P 7, K 55, soja antes.
+    r = recomendar(Entrada())
+    assert r.sistema == "cerrado"
+    assert r.classe_p == "médio" and r.classe_k == "médio"
+    # corretiva (11-7)*18 = 72; manutenção 5*4,9 = 24,5; crédito (90-3,8*15)*50% = 16,5
+    assert r.p2o5 == pytest.approx(72 + 5 * 2.14 * 2.29 - 16.5)
+    # K médio faixa 4-6 = 40; crédito (80-3,8*20)*50% = 2
+    assert r.k2o == pytest.approx(38)
+    assert r.n_cobertura == 20  # 40 - 20 após soja
+    assert r.calcario_t_ha == pytest.approx(1.157, abs=0.01)
+    linhas, n_sem, _ = produtos(r, "formulado", "08-28-16")
+    assert linhas[0][2] == pytest.approx(r.p2o5 / 0.28)
+    assert n_sem == pytest.approx(linhas[0][2] * 0.08)
+
+
+def test_mg_faixa_alta_sem_credito():
+    e = Entrada(uf="MG", argila=30, p=15, k_mg_dm3=50, produtividade=7,
+                antecessora="milho", analise_depois_antecessora=True)
+    r = recomendar(e)
+    assert r.sistema == "mg"
+    assert r.classe_p == "médio"   # 15-35% argila: 12,1-20 = médio
+    assert r.p2o5 == 60            # faixa 6-8, médio
+    assert r.k2o == 60
+    assert r.n_cobertura == 80     # sem redução (milho)
+    assert r.credito_p == 0 and r.credito_k == 0
+
+
+def test_k_alto_parcelado():
+    r = recomendar(Entrada(uf="MG", k_mg_dm3=10, produtividade=7, argila=10, p2o5_antecessora=0, k2o_antecessora=0))
+    assert r.k2o == 70 and r.k2o_semeadura == 35 and r.k2o_cobertura == 35  # arenoso
+
+
+@pytest.mark.parametrize("argila,p,esperado", [(65, 2.7, "mb"), (65, 2.8, "b"), (40, 12, "m"),
+                                               (40, 12.1, "bom"), (10, 46, "mbom")])
+def test_classes_p_mg(argila, p, esperado):
+    assert classe_p_mg(argila, p, "mehlich") == esperado
+
+
+def test_classes_cerrado_e_k():
+    assert classe_p_cerrado(45, 7, "mehlich") == "m"
+    assert classe_p_cerrado(20, 36, "mehlich") == "mal"
+    assert classe_p_cerrado(0, 15, "resina") == "ad"
+    assert classe_k_mg(15) == "mb" and classe_k_mg(121) == "mbom"
+
+
+def test_produtividade_invalida():
+    with pytest.raises(ValueError):
+        recomendar(Entrada(produtividade=0))
