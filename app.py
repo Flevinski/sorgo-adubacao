@@ -15,6 +15,7 @@ st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾"
 
 UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
        "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+MAX_ESTACOES = 10  # quantas estações próximas testar no modo automático
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 ANTECESSORAS = {"soja": "Soja", "milho": "Milho", "feijao": "Feijão", "algodao": "Algodão",
                 "pasto": "Pastagem / braquiária", "pousio": "Pousio", "outra": "Outra"}
@@ -107,7 +108,7 @@ with entrada:
                 rot = {e.codigo: f"{e.nome.title()} ({e.codigo}, {e.responsavel}) — {e.distancia_km:.0f} km, {e.periodo}"
                        for e in cand_ana}
                 est_escolhida = st.selectbox("Estação", opcoes,
-                                             format_func=lambda c: "Automático: a de mais anos completos entre as 3 mais próximas"
+                                             format_func=lambda c: "Automático: a mais próxima com histórico suficiente"
                                              if c == "auto" else rot[c])
             elif not erro_inv:
                 erro_inv = "Nenhuma estação pluviométrica da ANA com histórico a até 60 km."
@@ -190,17 +191,21 @@ try:
     elif fonte == "ana":
         if erro_inv:
             raise ValueError(erro_inv)
-        testar = cand_ana[:3] if est_escolhida == "auto" else [e for e in cand_ana if e.codigo == est_escolhida]
-        with st.spinner("Baixando a série da estação na ANA…"):
+        testar = cand_ana[:MAX_ESTACOES] if est_escolhida == "auto" else [e for e in cand_ana if e.codigo == est_escolhida]
+        meta_anos = max(5, round(0.7 * anos))
+        with st.spinner("Baixando séries das estações na ANA…"):
             for e in testar:
                 try:
-                    avaliadas.append((e, chuva.estatisticas(serie_ana(e.codigo, ini, fim), plantio, ciclo)))
+                    s_e = chuva.estatisticas(serie_ana(e.codigo, ini, fim), plantio, ciclo)
                 except ValueError:
-                    avaliadas.append((e, None))
+                    s_e = None
+                avaliadas.append((e, s_e))
+                if s_e and len(s_e.totais) >= meta_anos:
+                    break  # a mais próxima com histórico suficiente
         validas = [(e, s) for e, s in avaliadas if s]
         if not validas:
-            raise ValueError("A(s) estação(ões) da ANA testada(s) não têm ao menos 3 anos completos na janela do ciclo. "
-                             "Escolha outra estação ou use a NASA.")
+            raise ValueError(f"Nenhuma das {len(avaliadas)} estação(ões) da ANA testada(s) tem ao menos 3 anos completos "
+                             "na janela do ciclo. Escolha outra estação ou use a NASA.")
         e_ok, est = max(validas, key=lambda t: (len(t[1].totais), -t[0].distancia_km))
         fonte_chuva = (f"ANA, estação {e_ok.nome.title()} ({e_ok.codigo}, {e_ok.responsavel}), "
                        f"a {e_ok.distancia_km:.0f} km da sede")
