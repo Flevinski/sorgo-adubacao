@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DataTable xmlns="http://MRCS/">
+  <diffgr:diffgram xmlns:msdata="urn:schemas-microsoft-com:xml-msdata" xmlns:diffgr="urn:schemas-microsoft-com:xml-diffgram-v1">
+    <DocumentElement xmlns="">
+      <SerieHistorica diffgr:id="x" msdata:rowOrder="0">
+        <EstacaoCodigo>1750008</EstacaoCodigo>
+        <NivelConsistencia>1</NivelConsistencia>
+        <DataHora>2024-02-01 00:00:00</DataHora>
+        <Total />
+        <Chuva01>0</Chuva01>
+        <Chuva02>7.4</Chuva02>
+        <Chuva03>11.3</Chuva03>
+        <Chuva04>9.2</Chuva04>
+        <Chuva05>13.9</Chuva05>
+        <Chuva06>34.8</Chuva06>
+        <Chuva07>32.5</Chuva07>
+        <Chuva08>0.5</Chuva08>
+        <Chuva09>25.7</Chuva09>
+        <Chuva10>0</Chuva10>
+        <Chuva11>7.3</Chuva11>
+        <Chuva12>1.7</Chuva12>
+        <Chuva13>0</Chuva13>
+        <Chuva14>0</Chuva14>
+        <Chuva15>9.2</Chuva15>
+        <Chuva16>0</Chuva16>
+        <Chuva17>0</Chuva17>
+        <Chuva18>13.4</Chuva18>
+        <Chuva19>0</Chuva19>
+        <Chuva20>2.5</Chuva20>
+        <Chuva21>0</Chuva21>
+        <Chuva22>0</Chuva22>
+        <Chuva23>17.1</Chuva23>
+        <Chuva24>21.5</Chuva24>
+        <Chuva25>0</Chuva25>
+        <Chuva26>3.2</Chuva26>
+        <Chuva27>0</Chuva27>
+        <Chuva28>0</Chuva28>
+        <Chuva29>0</Chuva29>
+        <Chuva30 />
+        <Chuva31 />
+      </SerieHistorica>
+      <SerieHistorica diffgr:id="x" msdata:rowOrder="0">
+        <EstacaoCodigo>1750008</EstacaoCodigo>
+        <NivelConsistencia>1</NivelConsistencia>
+        <DataHora>2000-01-01 00:00:00</DataHora>
+        <Total />
+        <Chuva01>5</Chuva01>
+        <Chuva02>5</Chuva02>
+        <Chuva03>5</Chuva03>
+        <Chuva04>5</Chuva04>
+        <Chuva05>5</Chuva05>
+        <Chuva06>5</Chuva06>
+        <Chuva07>5</Chuva07>
+        <Chuva08>5</Chuva08>
+        <Chuva09>5</Chuva09>
+        <Chuva10>5</Chuva10>
+        <Chuva11>5</Chuva11>
+        <Chuva12>5</Chuva12>
+        <Chuva13>5</Chuva13>
+        <Chuva14>5</Chuva14>
+        <Chuva15>5</Chuva15>
+        <Chuva16>5</Chuva16>
+        <Chuva17>5</Chuva17>
+        <Chuva18>5</Chuva18>
+        <Chuva19>5</Chuva19>
+        <Chuva20>5</Chuva20>
+        <Chuva21>5</Chuva21>
+        <Chuva22>5</Chuva22>
+        <Chuva23>5</Chuva23>
+        <Chuva24>5</Chuva24>
+        <Chuva25>5</Chuva25>
+        <Chuva26>5</Chuva26>
+        <Chuva27>5</Chuva27>
+        <Chuva28>5</Chuva28>
+        <Chuva29>5</Chuva29>
+        <Chuva30>5</Chuva30>
+        <Chuva31>5</Chuva31>
+      </SerieHistorica>
+      <SerieHistorica diffgr:id="x" msdata:rowOrder="0">
+        <EstacaoCodigo>1750008</EstacaoCodigo>
+        <NivelConsistencia>2</NivelConsistencia>
+        <DataHora>2000-01-01 00:00:00</DataHora>
+        <Total />
+        <Chuva01>1</Chuva01>
+        <Chuva02>1</Chuva02>
+        <Chuva03>1</Chuva03>
+        <Chuva04>1</Chuva04>
+        <Chuva05>1</Chuva05>
+        <Chuva06>1</Chuva06>
+        <Chuva07>1</Chuva07>
+        <Chuva08>1</Chuva08>
+        <Chuva09>1</Chuva09>
+        <Chuva10>1</Chuva10>
+        <Chuva11>1</Chuva11>
+        <Chuva12>1</Chuva12>
+        <Chuva13>1</Chuva13>
+        <Chuva14>1</Chuva14>
+        <Chuva15>1</Chuva15>
+        <Chuva16>1</Chuva16>
+        <Chuva17>1</Chuva17>
+        <Chuva18>1</Chuva18>
+        <Chuva19>1</Chuva19>
+        <Chuva20>1</Chuva20>
+        <Chuva21>1</Chuva21>
+        <Chuva22>1</Chuva22>
+        <Chuva23>1</Chuva23>
+        <Chuva24>1</Chuva24>
+        <Chuva25>1</Chuva25>
+        <Chuva26>1</Chuva26>
+        <Chuva27>1</Chuva27>
+        <Chuva28>1</Chuva28>
+        <Chuva29>1</Chuva29>
+        <Chuva30>1</Chuva30>
+        <Chuva31 />
+      </SerieHistorica>
+    </DocumentElement>
+  </diffgr:diffgram>
+</DataTable>

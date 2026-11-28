@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DataSet xmlns="http://MRCS/"><diffgr:diffgram xmlns:msdata="urn:schemas-microsoft-com:xml-msdata" xmlns:diffgr="urn:schemas-microsoft-com:xml-diffgram-v1"><Estacoes xmlns="">
+<Table><nmEstado>GOIÁS</nmEstado><Codigo>1750008</Codigo><Nome>FAZENDA PARAÍSO</Nome><Latitude>-17.4658</Latitude><Longitude>-50.7742</Longitude><ResponsavelSigla>ANA</ResponsavelSigla><PeriodoPluviometroInicio>1974-07-01 00:00:00</PeriodoPluviometroInicio><PeriodoPluviometroFim /></Table>
+<Table><nmEstado>GOIÁS</nmEstado><Codigo>1750005</Codigo><Nome>RIO VERDE</Nome><Latitude>-17.8333</Latitude><Longitude>-50.9333</Longitude><ResponsavelSigla>ANA</ResponsavelSigla><PeriodoPluviometroInicio>1973-02-01 00:00:00</PeriodoPluviometroInicio><PeriodoPluviometroFim>1978-03-01 00:00:00</PeriodoPluviometroFim></Table>
+<Table><nmEstado>GOIÁS</nmEstado><Codigo>1750034</Codigo><Nome>RIO VERDE_Vila Santo Antonio</Nome><Latitude>-17.801</Latitude><Longitude>-50.927</Longitude><ResponsavelSigla>CEMADEN</ResponsavelSigla><PeriodoPluviometroInicio>2014-01-01 00:00:00</PeriodoPluviometroInicio><PeriodoPluviometroFim /></Table>
+<Table><nmEstado>MATO GROSSO DO SUL</nmEstado><Codigo>9999999</Codigo><Nome>OUTRO ESTADO</Nome><Latitude>-17.8</Latitude><Longitude>-50.9</Longitude><ResponsavelSigla>X</ResponsavelSigla><PeriodoPluviometroInicio>1990-01-01 00:00:00</PeriodoPluviometroInicio><PeriodoPluviometroFim /></Table>
+</Estacoes></diffgr:diffgram></DataSet>

@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import chuva, municipios
+from sorgo import ana, chuva, municipios
 from sorgo.recomendacao import (EXPORTACAO, EXTRACAO, EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -29,6 +29,30 @@ def lista_municipios():
 def serie_nasa(lat: float, lon: float, ini: date, fim: date):
     # Cache por coordenada e período: evita repetir a mesma consulta na NASA POWER.
     return chuva.baixar_nasa(lat, lon, ini, fim)
+
+
+@st.cache_data(ttl=30 * 24 * 3600, show_spinner=False)
+def inventario_ana(uf: str):
+    return ana.baixar_inventario(uf)
+
+
+@st.cache_data(ttl=7 * 24 * 3600, show_spinner=False)
+def serie_ana(codigo: str, ini: date, fim: date):
+    return ana.baixar_serie(codigo, ini, fim)
+
+
+def estacoes_proximas(uf: str, lat: float, lon: float, ano: int, anos: int):
+    """Estações da ANA no raio; inclui estados vizinhos quando há poucas no próprio estado."""
+    lista = list(inventario_ana(uf))
+    cand = ana.candidatas(lista, lat, lon, ano, anos)
+    if len(cand) < 3:
+        for v in ana.VIZINHOS.get(uf, []):
+            try:
+                lista += inventario_ana(v)
+            except requests.RequestException:
+                continue
+        cand = ana.candidatas(lista, lat, lon, ano, anos)
+    return cand
 
 
 def proximo_20_fev(hoje: date) -> date:
@@ -68,10 +92,26 @@ with entrada:
             ca, cb = st.columns(2)
             lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
             lon = cb.number_input("Longitude", value=mun["lon"], format="%.4f", key=f"lon_{mun['codigo_ibge']}")
-        c1, c2 = st.columns(2)
-        dem_min = c1.number_input("Demanda hídrica de referência — mínimo (mm)", 0, 1500, 450)
-        dem_max = c2.number_input("Demanda hídrica de referência — máximo (mm)", 0, 1500, 550)
-        with st.expander("Usar dados de estação ou pluviômetro em vez da NASA"):
+        fonte = st.radio("Fonte da chuva", ["ana", "nasa", "csv"], horizontal=True,
+                         format_func={"ana": "Estação da ANA (recomendado)", "nasa": "NASA POWER (satélite)",
+                                      "csv": "Meu pluviômetro (CSV)"}.get)
+        arq, est_escolhida, cand_ana, erro_inv = None, None, [], ""
+        if fonte == "ana":
+            try:
+                with st.spinner("Buscando estações da ANA próximas…"):
+                    cand_ana = estacoes_proximas(uf, lat, lon, plantio.year, anos)
+            except requests.RequestException as ex:
+                erro_inv = f"Não consegui acessar a ANA agora ({ex.__class__.__name__})."
+            if cand_ana:
+                opcoes = ["auto"] + [e.codigo for e in cand_ana[:10]]
+                rot = {e.codigo: f"{e.nome.title()} ({e.codigo}, {e.responsavel}) — {e.distancia_km:.0f} km, {e.periodo}"
+                       for e in cand_ana}
+                est_escolhida = st.selectbox("Estação", opcoes,
+                                             format_func=lambda c: "Automático: a de mais anos completos entre as 3 mais próximas"
+                                             if c == "auto" else rot[c])
+            elif not erro_inv:
+                erro_inv = "Nenhuma estação pluviométrica da ANA com histórico a até 60 km."
+        elif fonte == "csv":
             arq = st.file_uploader("CSV com coluna de data e coluna de chuva (mm)", type=["csv", "txt"])
 
     with t2:
@@ -139,31 +179,52 @@ r = recomendar(e)
 linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
 
 # chuva
-est, fonte_chuva, erro_chuva = None, "", ""
+est, est_nasa, fonte_chuva, erro_chuva, avaliadas = None, None, "", "", []
+ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
-    if arq is not None:
-        serie = chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace"))
+    if fonte == "csv":
+        if arq is None:
+            raise ValueError("Envie o CSV do pluviômetro no item 1.")
+        est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
-    else:
-        ini, fim = chuva.periodo_download(plantio, ciclo, anos)
-        with st.spinner("Buscando chuva diária na NASA POWER…"):
-            serie = serie_nasa(round(lat, 4), round(lon, 4), ini, fim)
-        fonte_chuva = "NASA POWER (PRECTOTCORR)"
-    est = chuva.estatisticas(serie, plantio, ciclo)
+    elif fonte == "ana":
+        if erro_inv:
+            raise ValueError(erro_inv)
+        testar = cand_ana[:3] if est_escolhida == "auto" else [e for e in cand_ana if e.codigo == est_escolhida]
+        with st.spinner("Baixando a série da estação na ANA…"):
+            for e in testar:
+                try:
+                    avaliadas.append((e, chuva.estatisticas(serie_ana(e.codigo, ini, fim), plantio, ciclo)))
+                except ValueError:
+                    avaliadas.append((e, None))
+        validas = [(e, s) for e, s in avaliadas if s]
+        if not validas:
+            raise ValueError("A(s) estação(ões) da ANA testada(s) não têm ao menos 3 anos completos na janela do ciclo. "
+                             "Escolha outra estação ou use a NASA.")
+        e_ok, est = max(validas, key=lambda t: (len(t[1].totais), -t[0].distancia_km))
+        fonte_chuva = (f"ANA, estação {e_ok.nome.title()} ({e_ok.codigo}, {e_ok.responsavel}), "
+                       f"a {e_ok.distancia_km:.0f} km da sede")
+    if fonte in ("ana", "nasa"):
+        try:
+            with st.spinner("Buscando chuva diária na NASA POWER…"):
+                est_nasa = chuva.estatisticas(serie_nasa(round(lat, 4), round(lon, 4), ini, fim), plantio, ciclo)
+        except (requests.RequestException, ValueError):
+            est_nasa = None
+        if fonte == "nasa":
+            if est_nasa is None:
+                raise ValueError("Não consegui obter a chuva da NASA POWER agora. Tente de novo ou use outra fonte.")
+            est, fonte_chuva = est_nasa, "NASA POWER (PRECTOTCORR, grade de satélite/reanálise)"
 except requests.RequestException as ex:
-    erro_chuva = f"Não consegui acessar a NASA POWER agora ({ex.__class__.__name__}). Tente de novo ou envie um CSV."
+    erro_chuva = f"Não consegui acessar a fonte de chuva agora ({ex.__class__.__name__}). Tente de novo ou use outra fonte."
 except ValueError as ex:
     erro_chuva = str(ex)
 
 alertas = list(r.alertas) + alertas_prod
-if est and dem_min:
-    if est.mediana < dem_min:
-        alertas.insert(0, f"Chuva mediana no ciclo ({est.mediana:.0f} mm) abaixo da demanda de referência "
-                          f"({dem_min}–{dem_max} mm). Avalie meta mais conservadora, outra data de plantio ou híbrido "
-                          "mais precoce, e confira o ZARC do município.")
-    elif est.ano_seco < dem_min:
-        alertas.insert(0, f"Em ano seco (1 em 5) a chuva no ciclo cai para {est.ano_seco:.0f} mm, abaixo de "
-                          f"{dem_min} mm. A meta de {prod:.1f} t/ha tem risco nesses anos.")
+if est and est.mediana > 0:
+    queda = 100 * (1 - est.ano_seco / est.mediana)
+    alertas.insert(0, f"Risco hídrico: em 1 de cada 5 anos a chuva no ciclo fica abaixo de {est.ano_seco:.0f} mm, "
+                      f"{queda:.0f}% abaixo da mediana ({est.mediana:.0f} mm). Para a meta de {prod:.1f} t/ha, "
+                      "confira o ZARC do município para esta data de plantio.")
 
 n_total = n_sem + r.n_cobertura
 
@@ -171,9 +232,12 @@ n_total = n_sem + r.n_cobertura
 with saida:
     st.subheader(f"Recomendação para {prod:.1f} t/ha — {mun_nome}/{uf}")
     c1, c2, c3 = st.columns(3)
-    c1.metric("N total (kg/ha)", f"{n_total:.0f}", f"{n_sem:.0f} semeadura + {r.n_cobertura:.0f} cobertura", delta_color="off")
-    c2.metric("P₂O₅ (kg/ha)", f"{r.p2o5:.0f}", f"classe {r.classe_p}", delta_color="off")
-    c3.metric("K₂O (kg/ha)", f"{r.k2o:.0f}", f"classe {r.classe_k}", delta_color="off")
+    c1.metric("N total (kg/ha)", f"{n_total:.0f}")
+    c1.caption(f"{n_sem:.0f} na semeadura + {r.n_cobertura:.0f} em cobertura")
+    c2.metric("P₂O₅ (kg/ha)", f"{r.p2o5:.0f}")
+    c2.caption(f"P no solo: {r.classe_p}. Tudo no plantio.")
+    c3.metric("K₂O (kg/ha)", f"{r.k2o:.0f}")
+    c3.caption(f"K no solo: {r.classe_k}. " + ("Metade no plantio, metade em cobertura." if r.k2o_cobertura else "Tudo no plantio."))
 
     st.markdown("**Produtos (kg/ha)**")
     st.dataframe(pd.DataFrame([(a, b, round(c)) for a, b, c in linhas], columns=["Quando", "Produto", "kg/ha"]),
@@ -228,7 +292,12 @@ elif est:
     c1.metric("Média (mm)", f"{est.media:.0f}")
     c2.metric("Mediana (mm)", f"{est.mediana:.0f}")
     c3.metric("Ano seco, 1 em 5 (mm)", f"{est.ano_seco:.0f}")
-    c4.metric(f"Anos abaixo de {dem_min} mm", f"{est.anos_abaixo(dem_min)} de {len(est.totais)}")
+    if est_nasa and est is not est_nasa and est_nasa.mediana > 0:
+        dif = 100 * (est.mediana / est_nasa.mediana - 1)
+        c4.metric("NASA, mesma janela (mm)", f"{est_nasa.mediana:.0f}")
+        c4.caption(f"Mediana da NASA. A estação dá {dif:+.0f}% em relação a ela.")
+    else:
+        c4.metric("Anos usados", f"{len(est.totais)}")
     st.caption(f"{len(est.totais)} anos ({est.anos[0]}–{est.anos[-1]}), {ciclo} dias a partir de "
                f"{plantio:%d}/{MESES[plantio.month - 1]}. Fonte: {fonte_chuva}"
                f"{f'; {est.anos_descartados} ano(s) descartados por falha nos dados' if est.anos_descartados else ''}.")
@@ -237,7 +306,15 @@ elif est:
     g2.dataframe(pd.DataFrame({"Mês": [MESES[m - 1] for m in est.mensal],
                                "Média (mm)": [round(v) for v in est.mensal.values()]}),
                  hide_index=True)
-    st.caption("Total de chuva não é balanço hídrico: não considera armazenamento do solo, distribuição nem perdas. "
+    if avaliadas:
+        st.markdown("**Estações avaliadas**")
+        st.dataframe(pd.DataFrame([{"Estação": e.nome.title(), "Código": e.codigo, "Responsável": e.responsavel,
+                                    "Distância (km)": round(e.distancia_km), "Período": e.periodo,
+                                    "Anos completos na janela": len(s.totais) if s else 0} for e, s in avaliadas]),
+                     hide_index=True)
+    st.caption("Chuva medida num ponto: a estação pode estar a dezenas de km da lavoura. Dados recentes da ANA "
+               "são brutos (ainda não consistidos). O sorgo consome 450–550 mm no ciclo (Embrapa), mas parte vem da "
+               "água guardada no solo no plantio; por isso a chuva do ciclo, sozinha, não mede o risco. "
                "Para risco por data de plantio, a referência oficial é o ZARC do MAPA.")
 
 with st.expander("Fontes e premissas"):
@@ -246,7 +323,7 @@ with st.expander("Fontes e premissas"):
 - **Sistema MG**: Embrapa Milho e Sorgo, Sistema de Produção 2 (9ª ed., 2015), citando a CFSEMG (Alvarez V. et al., 1999).
 - **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 (Sousa, Lobato et al.). K no Cerrado usa as classes da CFSEMG.
 - **Antecessora**: soja 15 kg P₂O₅/t e 20 kg K₂O/t; milho 5 kg P₂O₅/t e 3,7 kg K₂O/t (Embrapa CT 33 e CT 142).
-- **Chuva**: NASA POWER, PRECTOTCORR (grade de satélite/reanálise, não substitui pluviômetro local). Demanda de referência 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
+- **Chuva**: estações pluviométricas da Rede Hidrometeorológica Nacional, serviço HidroWeb da ANA (dado consistido quando existe, senão bruto). Comparação e reserva: NASA POWER, PRECTOTCORR (grade de satélite/reanálise). Consumo de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
 - **Coordenadas**: sede do município, base kelvins/municipios-brasileiros (MIT).
 - **Premissas não oficiais**: aproveitamento de 50% do saldo da antecessora; N de semeadura com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção 5 kg/t entre 6 e 8 t/ha.
 - **Fora do escopo**: tabelas oficiais de SP, PR, RS/SC e de outros estados; dose de gesso; boro.
