@@ -18,7 +18,7 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 3. **Análise de solo** (com pH em CaCl₂ ou água): média da fazenda, uma por talhão ou sem análise (só reposição de P e K). Entrada digitada, por planilha Excel ou por PDF do laboratório (leitura aproximada, conferida no formulário).
 4. **Cultura antecessora**: histórico por talhão (safra, cultura, produtividade e N, P₂O₅, K₂O e S aplicados), com Salvar, Novo e Apagar. A safra mais recente é a antecessora usada no cálculo.
 5. **Plantio** do talhão escolhido na barra lateral: época, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
-6. **Chuva**: pluviômetro da fazenda, pluviômetro por talhão (envio de CSV com Salvar/Remover) ou dados públicos (estação da ANA ou NASA), e 7. **Ajustes** (P corretivo opcional — desligado por padrão —, exportação da antecessora, aproveitamento do saldo, ajuste de N): também do talhão escolhido.
+6. **Chuva e demanda hídrica**: pluviômetro da fazenda, pluviômetro por talhão (envio de CSV com Salvar/Remover) ou dados públicos (estação da ANA ou NASA), e 7. **Ajustes** (P corretivo opcional — desligado por padrão —, exportação da antecessora, aproveitamento do saldo, ajuste de N): também do talhão escolhido.
 8. **Fertilizantes e corretivos**: V% desejado, PRNT e fertilizantes, para a fazenda inteira.
 9. **Recomendação** do talhão escolhido.
 
@@ -55,7 +55,7 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 | `sorgo/recomendacao.py` | Tabelas, coeficientes e cálculo (com a fonte de cada número) |
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
-| `sorgo/agua.py` | Demanda hídrica por DAE: estádios por híbrido, Kc (FAO-56) e ETo Penman-Monteith (NASA POWER ou CSV) — ainda não ligado à interface |
+| `sorgo/agua.py` | Demanda hídrica por DAE: estádios por híbrido, Kc (FAO-56) e ETo Penman-Monteith (NASA POWER ou CSV) (mostrada na aba 6) |
 | `sorgo/solo.py` | Análise de solo: validação, planilha modelo, leitura de Excel e de PDF |
 | `sorgo/antecessora.py` | Histórico de culturas por talhão |
 | `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |

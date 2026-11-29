@@ -1,7 +1,7 @@
 """Recomendação de adubação para sorgo granífero — app Streamlit."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import requests
@@ -25,7 +25,7 @@ def _recarregar_modulos_alterados():
 
 
 _recarregar_modulos_alterados()
-from sorgo import ana, antecessora, chuva, coordenadas, hibridos, municipios, ph, solo, talhoes
+from sorgo import agua, ana, antecessora, chuva, coordenadas, hibridos, municipios, ph, solo, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -47,6 +47,12 @@ def lista_municipios():
 def serie_nasa(lat: float, lon: float, ini: date, fim: date):
     # Cache por coordenada e período: evita repetir a mesma consulta na NASA POWER.
     return chuva.baixar_nasa(lat, lon, ini, fim)
+
+
+@st.cache_data(ttl=7 * 24 * 3600, show_spinner=False)
+def serie_eto_nasa(lat: float, lon: float, ini: date, fim: date, alt: float | None):
+    # ETo Penman-Monteith (FAO-56) calculada com os dados diários da NASA POWER.
+    return agua.baixar_nasa(lat, lon, ini, fim, alt)
 
 
 @st.cache_data
@@ -896,6 +902,31 @@ with t_chuva:
         elif not erro_inv:
             erro_inv = "Nenhuma estação pluviométrica da ANA com histórico a até 60 km."
 
+    st.divider()
+    st.markdown("**Demanda hídrica do sorgo (ETc = Kc × ETo)**")
+    ss.setdefault("eto_csv", None)  # {"arquivo", "serie"} — vale para a fazenda
+    c1, c2 = st.columns(2)
+    fonte_eto = c1.radio("ETo usada", ["nasa", "csv"], key="eto_fonte",
+                         format_func={"nasa": "Calculada com dados da NASA POWER (automático)",
+                                      "csv": "CSV de ETo (BR-DWGD/DataClimaBR, INMET ou estação da fazenda)"}.get)
+    dias_emerg = int(c2.number_input("Dias da semeadura à emergência", 2, 20, 5, 1, key=K("dias_emerg"),
+                                     help="Sem fonte: valor de partida. Ajuste ao solo, à umidade e à temperatura "
+                                          "do plantio."))
+    if fonte_eto == "csv":
+        arq_eto = st.file_uploader("CSV com coluna de data e coluna de ETo (mm/dia)", type=["csv", "txt"],
+                                   key="eto_up")
+        if arq_eto is not None and (ss.eto_csv or {}).get("arquivo") != arq_eto.name:
+            lido_eto = agua.ler_csv_eto(arq_eto.getvalue().decode("utf-8", errors="replace"))
+            if lido_eto:
+                ss.eto_csv = {"arquivo": arq_eto.name, "serie": lido_eto}
+            else:
+                st.error("Não encontrei datas e ETo no arquivo. Precisa de uma coluna de data e uma coluna "
+                         "com ETo, ET0 ou evapotranspiração no cabeçalho.")
+        if ss.eto_csv:
+            s_eto = ss.eto_csv["serie"]
+            st.caption(f"ETo salva: {ss.eto_csv['arquivo']} — {len(s_eto)} dias, "
+                       f"{min(s_eto):%d/%m/%Y} a {max(s_eto):%d/%m/%Y}.")
+
 with t3:
     st.markdown("**Adubação corretiva de P**")
     if sistema_para(uf, sis_escolha) != "cerrado":
@@ -1035,6 +1066,29 @@ except requests.RequestException as ex:
 except ValueError as ex:
     erro_chuva = str(ex)
 
+# demanda hídrica
+dem, fen, erro_agua, fonte_agua = None, None, "", ""
+prem = agua.Premissas(dias_semeadura_emergencia=dias_emerg)
+try:
+    if not hib or getattr(hib, "florescimento_dae", None) is None or getattr(hib, "emissao_dae", None) is None:
+        raise ValueError("Demanda hídrica só para híbridos do catálogo com florescimento e emissão da panícula.")
+    fen = agua.fenologia(hib.florescimento_dae, hib.emissao_dae, prem)
+    if fonte_eto == "csv":
+        if not ss.eto_csv:
+            raise ValueError("Envie o CSV de ETo na aba 6 ou use a NASA POWER.")
+        dem = agua.demanda(ss.eto_csv["serie"], plantio, fen, prem)
+        fonte_agua = f"ETo do arquivo {ss.eto_csv['arquivo']}"
+    else:
+        ini_e, fim_e = agua.periodo_download(plantio, fen, anos, prem)
+        with st.spinner("Calculando a ETo com os dados da NASA POWER…"):
+            dem = agua.demanda(serie_eto_nasa(round(lat, 4), round(lon, 4), ini_e, fim_e, cad.get("alt")),
+                               plantio, fen, prem)
+        fonte_agua = "ETo Penman-Monteith (FAO-56) com dados da NASA POWER"
+except requests.RequestException as ex:
+    erro_agua = f"Não consegui acessar a NASA POWER agora ({ex.__class__.__name__}). Tente de novo ou use um CSV de ETo."
+except ValueError as ex:
+    erro_agua = str(ex)
+
 alertas = list(r.alertas) + alertas_prod
 if classe_janela == "Não recomendado":
     alertas.insert(0, f"Pelo catálogo, o plantio de {hib_nome} nesta data não é recomendado ({txt_janela}).")
@@ -1091,6 +1145,9 @@ with t_rec:
     outros = [
         ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 6."
          if est else (erro_chuva or "Sem dados de chuva.")),
+        ("Demanda hídrica", f"≈ {dem.media:.0f} mm da emergência à maturidade (ano exigente, 1 em 5: "
+                            f"{dem.ano_exigente:.0f} mm). Estimativa; detalhes na aba 6." if dem
+         else (erro_agua or "Não calculada.")),
         ("Calagem", "Sem análise de solo: não calculada." if r.calcario_t_ha is None else
          f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
         ("Gesso", "Sem análise de 20–40 cm: não avaliado." if r.gesso_indicado is None else
@@ -1172,6 +1229,8 @@ with t_rec:
         *[f"{a}: {b}" for a, b in outros],
         (f"Chuva no ciclo ({len(est.totais)} anos, {fonte_chuva}): mediana {est.mediana:.0f} mm, "
          f"ano seco {est.ano_seco:.0f} mm") if est else "",
+        (f"Demanda hídrica estimada ({len(dem.totais)} anos, {fonte_agua}): média {dem.media:.0f} mm, "
+         f"ano exigente {dem.ano_exigente:.0f} mm") if dem else "",
         "", "Alertas:", *[f"- {a}" for a in alertas],
         "", "Memória de cálculo:", *[f"- {m}" for m in r.memoria],
     ])
@@ -1212,6 +1271,42 @@ with t_chuva:
                    "água guardada no solo no plantio; por isso a chuva do ciclo, sozinha, não mede o risco. "
                    "Para risco por data de plantio, a referência oficial é o ZARC do MAPA.")
 
+    st.subheader("Demanda hídrica do sorgo — estimativa")
+    if erro_agua:
+        st.warning(erro_agua)
+    elif dem:
+        emerg = plantio + timedelta(days=prem.dias_semeadura_emergencia)
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Média no ciclo (mm)", f"{dem.media:.0f}")
+        c2.metric("Ano exigente, 1 em 5 (mm)", f"{dem.ano_exigente:.0f}")
+        c3.metric("Pico médio (mm/dia)", f"{max(x.etc for x in dem.diaria):.1f}".replace(".", ","))
+        c4.metric("Maturidade (DAE)", f"{fen.maturidade:.0f}")
+        st.caption(f"{hib.nome}: emergência ≈ {emerg:%d/%m} ({prem.dias_semeadura_emergencia} dias após a semeadura), "
+                   f"maturidade ≈ {fen.maturidade:.0f} DAE. {len(dem.totais)} anos ({dem.anos[0]}–{dem.anos[-1]}). "
+                   f"Fonte: {fonte_agua}"
+                   f"{f'; {dem.anos_descartados} ano(s) descartados por falha nos dados' if dem.anos_descartados else ''}.")
+        g1, g2 = st.columns([2, 1])
+        g1.line_chart(pd.DataFrame({"Consumo do sorgo, ETc (mm/dia)": [x.etc for x in dem.diaria],
+                                    "ETo de referência (mm/dia)": [x.eto for x in dem.diaria]},
+                                   index=pd.Index([x.dae for x in dem.diaria], name="DAE")))
+        g2.dataframe(pd.DataFrame([{"Período": n, "DAE": f"{a:.0f}–{b:.0f}", "mm": round(mm)}
+                                   for n, a, b, mm in dem.por_periodo]), hide_index=True)
+        if est:
+            st.caption(f"A chuva acima cobre {ciclo} dias a partir da semeadura; a demanda vai da emergência à "
+                       "maturidade fisiológica. As janelas não são iguais: compare com cuidado.")
+        with st.expander("Premissas da demanda hídrica"):
+            def _br(x):
+                return f"{x:g}".replace(".", ",")
+            st.markdown(f"""
+- **Kc (FAO, sorgo granífero)**: {_br(prem.kc_ini)} até o estádio 2; sobe até {_br(prem.kc_mid)} no emborrachamento (meio da faixa 1,0–1,15); constante até o grão pastoso; cai até {_br(prem.kc_end)} na maturidade. O encaixe das fases da FAO nos estádios é hipótese.
+- **Estádios 1–3**: DAE do Kansas (K-State MF3234, pontos médios) em escala proporcional ao florescimento do híbrido (referência {_br(prem.ref_florescimento)} DAE).
+- **Estádio 4**: emissão da panícula − {_br(prem.estadio4_antes_emissao)} dias (hipótese). **Estádio 5**: florescimento − {_br(prem.emborrachamento_antes_flor)} dias (MF3234 + C687).
+- **Grão pastoso** +{_br(prem.pastoso_apos_flor)} dias e **maturidade** +{_br(prem.maturidade_apos_flor)} dias após o florescimento (K-State MF2174). Grão leitoso no meio entre espigamento e grão pastoso (hipótese).
+- **Catálogo**: florescimento e emissão da panícula pela média de mín e máx; supõe que o florescimento conta da emergência.
+- **Semeadura → emergência**: {prem.dias_semeadura_emergencia} dias (sem fonte; ajustável acima).
+- Demanda sem estresse hídrico e sem ajuste climático do Kc. Não é balanço hídrico: não considera a água guardada no solo.
+""")
+
 with t_rec:
     with st.expander("Fontes e premissas"):
         st.markdown("""
@@ -1220,6 +1315,7 @@ with t_rec:
 - **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 (Sousa, Lobato et al.). K no Cerrado usa as classes da CFSEMG.
 - **Antecessora**: soja 15 kg P₂O₅/t e 20 kg K₂O/t; milho 5 kg P₂O₅/t e 3,7 kg K₂O/t (Embrapa CT 33 e CT 142).
 - **Chuva**: estações pluviométricas da Rede Hidrometeorológica Nacional, serviço HidroWeb da ANA (dado consistido quando existe, senão bruto). Comparação e reserva: NASA POWER, PRECTOTCORR (grade de satélite/reanálise). Consumo de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
+- **Demanda hídrica**: ETc = Kc × ETo (Allen et al., FAO-56, 1998). ETo Penman-Monteith com dados da NASA POWER ou de CSV (ex.: BR-DWGD, Xavier et al., 2022). Kc do sorgo granífero: FAO. Estádios: K-State MF3234, C687 e MF2174, com o florescimento e a emissão da panícula do catálogo.
 - **Coordenadas**: sede do município, base kelvins/municipios-brasileiros (MIT).
 - **Premissas não oficiais**: aproveitamento de 50% do saldo da antecessora; N de semeadura com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção 5 kg/t entre 6 e 8 t/ha.
 - **Fora do escopo**: tabelas oficiais de SP, PR, RS/SC e de outros estados; dose de gesso; boro.
