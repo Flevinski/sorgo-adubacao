@@ -86,3 +86,20 @@ def test_micronutrientes_no_laudo_e_no_excel(tmp_path):
     df.to_excel(p, sheet_name="analises", index=False)
     res, _ = solo.ler_excel(p, ["T1"])
     assert res["T1"].b == 0.3 and res["T1"].mn == 12 and res["T1"].cu is None and res["T1"].completa
+
+
+@pytest.mark.parametrize("linha,ph,metodo", [
+    ("pH CaCl2 5,1", 5.1, "cacl2"), ("pH (H2O) 5,8", 5.8, "agua"), ("pH em água 6,0", 6.0, "agua"),
+    ("pH CaCl2 0,01 M 4,9", 4.9, "cacl2"),
+])
+def test_ph_no_laudo(linha, ph, metodo):
+    a = solo.ler_texto_laudo(linha).analise
+    assert a.ph == ph and a.ph_metodo == metodo
+
+
+def test_ph_smp_ignorado():
+    assert solo.ler_texto_laudo("pH SMP 6,2").analise.ph is None
+
+
+def test_laudo_completo_le_ph():
+    assert solo.ler_texto_laudo(LAUDO).analise.ph == 5.1

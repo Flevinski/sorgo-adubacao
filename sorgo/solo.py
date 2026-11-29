@@ -11,6 +11,7 @@ FAZENDA = "__fazenda__"  # chave da análise média da fazenda
 
 # (campo, rótulo, unidade, mínimo, máximo, obrigatório)
 CAMPOS = [
+    ("ph", "pH", "", 3, 9, False),
     ("argila", "Argila", "%", 0, 100, True),
     ("p", "P", "mg/dm³", 0, 500, True),
     ("k", "K", "mg/dm³", 0, 2000, True),
@@ -27,10 +28,13 @@ CAMPOS = [
 ]
 ROTULO = {c[0]: c[1] for c in CAMPOS}
 EXTRATORES = {"mehlich": "Mehlich-1", "resina": "Resina"}
+METODOS_PH = {"cacl2": "CaCl₂", "agua": "Água (H₂O)"}
 
 
 @dataclass
 class Analise:
+    ph: float | None = None
+    ph_metodo: str = "cacl2"
     argila: float | None = None
     extrator_p: str = "mehlich"
     p: float | None = None
@@ -55,7 +59,9 @@ class Analise:
                 if obrig:
                     out.append(f"{rot}: falta o valor")
             elif not lo <= v <= hi:
-                out.append(f"{rot}: {v:g} fora de {lo}–{hi} {un}")
+                out.append(f"{rot}: {v:g} fora de {lo}–{hi} {un}".rstrip())
+        if self.ph_metodo not in METODOS_PH:
+            out.append("método do pH: CaCl₂ ou água")
         if self.extrator_p not in EXTRATORES:
             out.append("extrator de P: use Mehlich-1 ou Resina")
         return out
@@ -78,17 +84,18 @@ def _num(v) -> float | None:
 
 
 # ------------------------------------------------------------------ Excel
-COLUNAS_EXCEL = ["talhao", "argila_pct", "extrator_p", "p_mg_dm3", "k_mg_dm3", "ca_cmolc_dm3", "mg_cmolc_dm3",
+COLUNAS_EXCEL = ["talhao", "ph", "ph_metodo", "argila_pct", "extrator_p", "p_mg_dm3", "k_mg_dm3", "ca_cmolc_dm3", "mg_cmolc_dm3",
                  "h_al_cmolc_dm3", "zn_mg_dm3", "b_mg_dm3", "cu_mg_dm3", "fe_mg_dm3", "mn_mg_dm3",
                  "ca_20_40_cmolc_dm3", "m_20_40_pct"]
-_MAPA_EXCEL = {"argila_pct": "argila", "p_mg_dm3": "p", "k_mg_dm3": "k", "ca_cmolc_dm3": "ca", "mg_cmolc_dm3": "mg",
+_MAPA_EXCEL = {"ph": "ph", "argila_pct": "argila", "p_mg_dm3": "p", "k_mg_dm3": "k", "ca_cmolc_dm3": "ca", "mg_cmolc_dm3": "mg",
                "h_al_cmolc_dm3": "h_al", "zn_mg_dm3": "zn",
                "b_mg_dm3": "b", "cu_mg_dm3": "cu", "fe_mg_dm3": "fe", "mn_mg_dm3": "mn", "ca_20_40_cmolc_dm3": "ca_20_40", "m_20_40_pct": "m_20_40"}
 
 
 def modelo_excel(nomes_talhoes: list[str]) -> bytes:
     """Planilha modelo: uma linha por talhão (ou uma linha FAZENDA para a média)."""
-    linhas = [{"talhao": n, "extrator_p": "Mehlich-1"} for n in nomes_talhoes] or [{"talhao": "FAZENDA"}]
+    linhas = [{"talhao": n, "ph_metodo": "CaCl2", "extrator_p": "Mehlich-1"} for n in nomes_talhoes] or \
+        [{"talhao": "FAZENDA", "ph_metodo": "CaCl2", "extrator_p": "Mehlich-1"}]
     df = pd.DataFrame(linhas, columns=COLUNAS_EXCEL)
     instr = pd.DataFrame({"Instruções": [
         "Uma linha por talhão, com o nome igual ao cadastrado no app (aba 2).",
@@ -96,7 +103,7 @@ def modelo_excel(nomes_talhoes: list[str]) -> bytes:
         "Argila em % (se o laudo vier em g/kg, divida por 10).",
         "K em mg/dm³ (se vier em cmolc/dm³, multiplique por 391).",
         "Ca, Mg e H+Al em cmolc/dm³ (se vier em mmolc/dm³, divida por 10).",
-        "extrator_p: Mehlich-1 ou Resina.",
+        "extrator_p: Mehlich-1 ou Resina. ph_metodo: CaCl2 ou Agua (pH opcional).",
         "Micronutrientes (Zn, B, Cu, Fe, Mn) em mg/dm³ e camada 20–40 cm são opcionais.",
         "Use ponto ou vírgula como decimal; não escreva unidades nas células.",
     ]})
@@ -126,6 +133,8 @@ def ler_excel(arquivo, nomes_talhoes: list[str]) -> tuple[dict[str, Analise], li
         a = Analise(origem="Excel")
         ext = str(r.get("extrator_p") or "").strip().lower()
         a.extrator_p = "resina" if ext.startswith("resina") else "mehlich"
+        met = str(r.get("ph_metodo") or "").strip().lower()
+        a.ph_metodo = "agua" if met.startswith(("agua", "água", "h2o", "h₂o")) else "cacl2"
         for col, campo in _MAPA_EXCEL.items():
             try:
                 setattr(a, campo, _num(r.get(col)))
@@ -178,6 +187,19 @@ def ler_texto_laudo(texto: str) -> LeituraPDF:
     for linha in texto.splitlines():
         bruta = linha.strip()
         low = bruta.lower()
+        if re.search(r"\bsmp\b", low):
+            continue  # índice SMP (tampão), não é o pH do solo
+        if "ph" not in achou and re.search(r"(?:^|\s)ph(?=\s|$|:|\()", low) and "sat" not in low:
+            met = "agua" if re.search(r"[áa]gua|h\s*2\s*o|h₂o", low) else ("cacl2" if re.search(r"cacl", low) else None)
+            sem_met = re.sub(r"ca\s*cl\s*2|cacl₂|h\s*2\s*o|h₂o|0[,.]01\s*m(?:ol)?(?:/l)?", " ", low)
+            mph = re.search(r"(?:^|\s)ph", sem_met)
+            v = _primeiro_numero(sem_met, mph.end()) if mph else None
+            if v is not None and 3 <= v <= 9:
+                a.ph = v
+                if met:
+                    a.ph_metodo = met
+                achou["ph"] = bruta
+            continue
         if not low or re.search(r"\brem\b|remanescente|ca\s*/\s*mg|ca\s*\+\s*mg|mg\s*/\s*k|ca\s*/\s*k|sat", low):
             continue  # P remanescente, relações e saturações não são os teores procurados
         limpa = re.sub(r"mehlich\s*-?\s*1|\bm-1\b", " mehlich ", low)

@@ -14,8 +14,8 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 ## Como o app está organizado
 
 1. **Fazenda**: produtor, fazenda, GPS, município e estado.
-2. **Talhões**: cadastro de um talhão por vez (nome, área e GPS opcional), com os botões Salvar, Novo e Apagar. O ponto de cada talhão segue a prioridade: GPS do talhão → GPS da fazenda → sede do município.
-3. **Análise de solo**: média da fazenda, uma por talhão ou sem análise (só reposição de P e K). Entrada digitada, por planilha Excel ou por PDF do laboratório (leitura aproximada, conferida no formulário).
+2. **Talhões**: cadastro de um talhão por vez (nome, área, altitude média e GPS opcional), com os botões Salvar, Novo e Apagar. O ponto de cada talhão segue a prioridade: GPS do talhão → GPS da fazenda → sede do município.
+3. **Análise de solo** (com pH em CaCl₂ ou água): média da fazenda, uma por talhão ou sem análise (só reposição de P e K). Entrada digitada, por planilha Excel ou por PDF do laboratório (leitura aproximada, conferida no formulário).
 4. **Cultura antecessora**: histórico por talhão (safra, cultura, produtividade e N, P₂O₅, K₂O e S aplicados), com Salvar, Novo e Apagar. A safra mais recente é a antecessora usada no cálculo.
 5. **Plantio** do talhão escolhido na barra lateral: época, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
 6. **Chuva** e 7. **Ajustes** (P corretivo, exportação da antecessora, aproveitamento do saldo, ajuste de N): também do talhão escolhido.

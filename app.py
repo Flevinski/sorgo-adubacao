@@ -105,15 +105,17 @@ with t_faz:
 ss = st.session_state
 NOVO = 0  # opção "novo talhão" no seletor
 if "cad_talhoes" not in ss:
-    ss.cad_talhoes = {1: {"nome": "Talhão 1", "area": 100.0, "lat_txt": "", "lon_txt": ""}}  # exemplo
+    ss.cad_talhoes = {1: {"nome": "Talhão 1", "area": 100.0, "lat_txt": "", "lon_txt": "", "alt": None}}  # exemplo
     ss.cad_prox = 2
-    ss.update(cad_sel=1, cad_nome="Talhão 1", cad_area=100.0, cad_lat="", cad_lon="",
+    ss.update(cad_sel=1, cad_nome="Talhão 1", cad_area=100.0, cad_lat="", cad_lon="", cad_alt="",
               cad_msg=None, cad_confirma=False)
 
 
 def carregar_form():
-    d = ss.cad_talhoes.get(ss.cad_sel, {"nome": "", "area": 0.0, "lat_txt": "", "lon_txt": ""})
+    d = ss.cad_talhoes.get(ss.cad_sel, {"nome": "", "area": 0.0, "lat_txt": "", "lon_txt": "", "alt": None})
+    alt = d.get("alt")
     ss.update(cad_nome=d["nome"], cad_area=d["area"], cad_lat=d["lat_txt"], cad_lon=d["lon_txt"],
+              cad_alt="" if alt is None else f"{alt:g}",
               cad_msg=None, cad_confirma=False)
 
 
@@ -125,6 +127,15 @@ def salvar_talhao():
         prob.append("já existe um talhão com esse nome")
     if not ss.cad_area or ss.cad_area <= 0:
         prob.append("informe a área do talhão")
+    alt = None
+    if ss.cad_alt.strip():
+        try:
+            alt = float(ss.cad_alt.strip().replace(".", "").replace(",", ".")) if "," in ss.cad_alt \
+                else float(ss.cad_alt.strip())
+            if not -10 <= alt <= 3000:
+                prob.append("altitude entre 0 e 3.000 m")
+        except ValueError:
+            prob.append("altitude deve ser um número (m)")
     lat_txt, lon_txt = ss.cad_lat.strip(), ss.cad_lon.strip()
     if lat_txt or lon_txt:
         try:
@@ -139,7 +150,8 @@ def salvar_talhao():
     i = ss.cad_sel
     if i == NOVO:
         i, ss.cad_prox = ss.cad_prox, ss.cad_prox + 1
-    ss.cad_talhoes[i] = {"nome": nome, "area": float(ss.cad_area), "lat_txt": lat_txt, "lon_txt": lon_txt}
+    ss.cad_talhoes[i] = {"nome": nome, "area": float(ss.cad_area), "lat_txt": lat_txt, "lon_txt": lon_txt,
+                         "alt": alt}
     ss.cad_sel = i
     ss.cad_msg = ("ok", f"{nome} salvo.")
 
@@ -176,6 +188,8 @@ with t_tal:
     c1.text_input("Nome do talhão", key="cad_nome")
     c2.number_input("Área do talhão (ha)", min_value=0.0, step=1.0, format="%.1f", key="cad_area")
     c1, c2 = st.columns(2)
+    c1.text_input("Altitude média do talhão (m)", key="cad_alt", placeholder="ex.: 750")
+    c1, c2 = st.columns(2)
     c1.text_input("Latitude do talhão (GPS)", key="cad_lat", placeholder="-17.7923 ou 17°47'32\"S")
     c2.text_input("Longitude do talhão (GPS)", key="cad_lon", placeholder="-50.9192 ou 50°55'09\"O")
     st.caption("GPS opcional. Sem ele, vale o GPS da fazenda (aba 1); sem esse, a sede do município.")
@@ -190,15 +204,18 @@ with t_tal:
     if ss.cad_msg:
         (st.success if ss.cad_msg[0] == "ok" else st.error)(ss.cad_msg[1])
     salvo = ss.cad_talhoes.get(ss.cad_sel)
-    if salvo is None or (salvo["nome"], salvo["area"], salvo["lat_txt"], salvo["lon_txt"]) != \
-            (ss.cad_nome.strip(), ss.cad_area, ss.cad_lat.strip(), ss.cad_lon.strip()):
+    alt_salva = "" if not salvo or salvo.get("alt") is None else f"{salvo['alt']:g}"
+    if salvo is None or (salvo["nome"], salvo["area"], salvo["lat_txt"], salvo["lon_txt"], alt_salva) != \
+            (ss.cad_nome.strip(), ss.cad_area, ss.cad_lat.strip(), ss.cad_lon.strip(), ss.cad_alt.strip()):
         st.caption("Há alterações não salvas neste talhão.")
     if ss.cad_talhoes:
         st.markdown("**Talhões salvos**")
         linhas_cad = []
         for d in ss.cad_talhoes.values():
             la, lo, origem = ponto_do_talhao(d)
-            linhas_cad.append({"Talhão": d["nome"], "Área (ha)": d["area"], "Ponto usado": f"{la:.5f}, {lo:.5f}",
+            linhas_cad.append({"Talhão": d["nome"], "Área (ha)": d["area"],
+                               "Altitude (m)": "—" if d.get("alt") is None else f"{d['alt']:g}",
+                               "Ponto usado": f"{la:.5f}, {lo:.5f}",
                                "Origem do ponto": origem})
         st.dataframe(pd.DataFrame(linhas_cad), hide_index=True)
         area_br = f"{sum(d['area'] for d in ss.cad_talhoes.values()):,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -206,8 +223,8 @@ with t_tal:
                    "o app está aberto.")
 
 # --------------------------------------------------------------------- 3. análise de solo
-CAMPOS_TXT = ["argila", "p", "ca", "mg", "h_al", "zn", "b", "cu", "fe", "mn", "ca_20_40", "m_20_40"]
-EXEMPLO_SOLO = solo.Analise(argila=45, p=7, k=55, ca=2.8, mg=0.9, h_al=4.2, zn=1.4, ca_20_40=0.6, m_20_40=15,
+CAMPOS_TXT = ["ph", "argila", "p", "ca", "mg", "h_al", "zn", "b", "cu", "fe", "mn", "ca_20_40", "m_20_40"]
+EXEMPLO_SOLO = solo.Analise(ph=5.1, argila=45, p=7, k=55, ca=2.8, mg=0.9, h_al=4.2, zn=1.4, ca_20_40=0.6, m_20_40=15,
                             origem="exemplo")
 if "solo" not in ss:
     ss.solo = {solo.FAZENDA: EXEMPLO_SOLO.como_dict()}
@@ -233,11 +250,12 @@ def carregar_solo():
     ss.sf_k = "" if k is None else f"{k:g}".replace(".", ",")
     ss.sf_k_un = "mg/dm³"
     ss.sf_extrator = d.get("extrator_p", "mehlich")
+    ss.sf_ph_metodo = d.get("ph_metodo", "cacl2")
     ss.solo_msg = None
 
 
 def analise_do_form() -> tuple[solo.Analise | None, list[str]]:
-    a, erros = solo.Analise(extrator_p=ss.sf_extrator), []
+    a, erros = solo.Analise(extrator_p=ss.sf_extrator, ph_metodo=ss.sf_ph_metodo), []
     for c in CAMPOS_TXT + ["k"]:
         try:
             setattr(a, c, solo._num(ss[f"sf_{c}"]))
@@ -287,6 +305,7 @@ def pdf_para_form(leitura: solo.LeituraPDF, arquivo: str):
     if "k" in leitura.encontrados:
         ss.sf_k, ss.sf_k_un = f"{a.k:g}".replace(".", ","), "mg/dm³"
     ss.sf_extrator = a.extrator_p
+    ss.sf_ph_metodo = a.ph_metodo
     ss.sf_origem = f"PDF {arquivo}"
     ss.solo_via = "digitar"
     ss.solo_msg = ("ok", "Valores do PDF levados para o formulário. Confira cada um e clique em Salvar análise.")
@@ -333,6 +352,9 @@ with t_solo:
                 "talhões como sem análise.")
     elif ss.solo_via == "digitar":
         st.markdown(f"**Análise: {nome_alvo(alvo_solo())}** — camada 0–20 cm")
+        c1, c2 = st.columns(2)
+        c1.text_input("pH", key="sf_ph", placeholder="ex.: 5,1")
+        c2.selectbox("Método do pH", list(solo.METODOS_PH), key="sf_ph_metodo", format_func=solo.METODOS_PH.get)
         c1, c2 = st.columns(2)
         c1.text_input("Argila (%)", key="sf_argila", placeholder="ex.: 45")
         c2.selectbox("Extrator de P", list(solo.EXTRATORES), key="sf_extrator", format_func=solo.EXTRATORES.get)
@@ -653,6 +675,7 @@ if not an_d:
         with aba:
             st.info(f"Falta a análise de solo de {'a fazenda' if chave_solo == solo.FAZENDA else cad['nome']} (aba 3).")
     st.stop()
+txt_alt = "—" if cad.get("alt") is None else f"{cad['alt']:g} m"
 sem_analise = bool(an_d.get("sem"))
 an = solo.Analise(origem="sem análise") if sem_analise else solo.Analise(**an_d)
 txt_analise = "sem análise de solo (P e K por reposição)" if sem_analise else \
@@ -823,11 +846,14 @@ with t_rec:
     id1.markdown(f"**Produtor:** {produtor or '—'}  \n**Fazenda:** {fazenda or '—'}  \n"
                  f"**Ponto:** {lat:.5f}, {lon:.5f} ({origem_ponto})  \n"
                  f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)  \n"
+                 f"**Altitude:** {txt_alt}  \n"
                  f"**Análise de solo:** {txt_analise}")
     id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {txt_ant}  \n"
                  f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
     st.divider()
+    if an.ph is not None:
+        st.caption(f"pH do solo: {an.ph:g} em {solo.METODOS_PH[an.ph_metodo]}".replace(".", ","))
     c1, c2, c3 = st.columns(3)
     c1.metric("N total (kg/ha)", f"{n_total:.0f}")
     c1.caption(f"{n_sem:.0f} na semeadura + {r.n_cobertura:.0f} em cobertura")
@@ -884,7 +910,9 @@ with t_rec:
         f"Município/Estado: {mun_nome}/{uf}",
         f"Talhão: {tal.nome} ({tal.area_ha:g} ha)",
         f"Ponto do talhão: {lat:.5f}, {lon:.5f} ({origem_ponto})",
+        f"Altitude média do talhão: {cad['alt']:g} m" if cad.get("alt") is not None else "Altitude média do talhão: -",
         f"Análise de solo: {txt_analise}",
+        f"pH: {an.ph:g} ({solo.METODOS_PH[an.ph_metodo]})" if an.ph is not None else "pH: -",
         f"Cultura antecessora: {txt_ant}" + (f" — {reg_ant.prod_t:.2f} t/ha; aplicados N {reg_ant.n:g}, "
                                              f"P2O5 {reg_ant.p2o5:g}, K2O {reg_ant.k2o:g}, S {reg_ant.s:g} kg/ha"
                                              if reg_ant else ""),
