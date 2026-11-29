@@ -508,7 +508,7 @@ if "hist" not in ss:
     # exemplo: soja 2026/27 no talhão 1
     ss.hist = {1: antecessora.Registro(1, 1, "2026/27", "soja", 63.0, "sc", 0.0, 90.0, 80.0, 0.0).como_dict()}
     ss.hist_prox = 2
-    ss.update(hist_msg=None, hist_confirma=False)
+    ss.update(hist_msg=None, hist_confirma=False, ant_modo="informar", ant_sem=set())
 
 
 def registros() -> list:
@@ -565,6 +565,16 @@ def apagar_reg():
     ss.hist_msg = ("ok", f"Registro apagado: {antecessora.CULTURAS[d['cultura']]} {d['safra']}.")
 
 
+def marcar_sem_antecessora():
+    ss.ant_sem = ss.ant_sem | {ss.hist_tal}
+    ss.hist_msg = ("ok", f"{ss.cad_talhoes[ss.hist_tal]['nome']}: antecessora não será informada.")
+
+
+def voltar_a_informar():
+    ss.ant_sem = ss.ant_sem - {ss.hist_tal}
+    ss.hist_msg = ("ok", f"{ss.cad_talhoes[ss.hist_tal]['nome']}: antecessora volta a vir do histórico.")
+
+
 def tabela_hist(regs, com_talhao=False):
     linhas = []
     for n, r in enumerate(regs):
@@ -580,17 +590,34 @@ def tabela_hist(regs, com_talhao=False):
 
 
 with t_ant:
-    if not ss.cad_talhoes:
+    ss.setdefault("ant_modo", "informar")
+    ss.setdefault("ant_sem", set())
+    st.radio("Cultura antecessora", ["informar", "nao"], key="ant_modo", horizontal=True,
+             format_func={"informar": "Informar por talhão (histórico)",
+                          "nao": "Não informar para a fazenda"}.get)
+    if ss.ant_modo == "nao":
+        st.info("Sem a cultura antecessora, o cálculo **não dá crédito de P e K** pela sobra da antecessora, "
+                "**não reduz o N** (a redução de 20 kg/ha vale após soja) e recomenda os **30 kg/ha de S** do ano "
+                "inteiro. O histórico já cadastrado fica guardado e volta a valer se você escolher informar. "
+                "Se só alguns talhões não tiverem a informação, escolha \"Informar por talhão\" e marque esses "
+                "talhões.")
+    elif not ss.cad_talhoes:
         st.info("Cadastre os talhões na aba 2.")
     else:
         if ss.get("hist_tal") not in ss.cad_talhoes:
             ss.hist_tal = next(iter(ss.cad_talhoes))
             ao_trocar_talhao_hist()
         st.selectbox("Talhão", list(ss.cad_talhoes), key="hist_tal", on_change=ao_trocar_talhao_hist,
-                     format_func=lambda i: ss.cad_talhoes[i]["nome"])
+                     format_func=lambda i: ss.cad_talhoes[i]["nome"] +
+                     (" (antecessora não informada)" if i in ss.ant_sem else ""))
         regs_t = antecessora.do_talhao(registros(), ss.hist_tal)
         if ss.get("hist_sel") not in [r.id for r in regs_t] + [NOVO_REG]:
             ao_trocar_talhao_hist()
+        if ss.hist_tal in ss.ant_sem:
+            st.info(f"{ss.cad_talhoes[ss.hist_tal]['nome']} está marcado para **não informar** a antecessora: sem "
+                    "crédito de P e K, sem redução de N e S cheio (30 kg/ha). O histórico abaixo fica guardado, "
+                    "mas não entra no cálculo.")
+            st.button("Voltar a informar a antecessora deste talhão", on_click=voltar_a_informar)
         st.selectbox("Registro", [r.id for r in regs_t] + [NOVO_REG], key="hist_sel", on_change=carregar_reg,
                      format_func=lambda i: "— novo registro —" if i == NOVO_REG else
                      f"{ss.hist[i]['safra']} — {antecessora.CULTURAS[ss.hist[i]['cultura']]}")
@@ -608,11 +635,13 @@ with t_ant:
         c1, c2 = st.columns(2)
         c1.number_input("K₂O aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_k2o")
         c2.number_input("S aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_s")
-        b1, b2, b3 = st.columns(3)
+        b1, b2, b3, b4 = st.columns(4)
         b1.button("Salvar registro", type="primary", on_click=salvar_reg)
         b2.button("Novo registro", on_click=novo_reg)
         b3.button("Confirmar exclusão" if ss.hist_confirma else "Apagar registro", on_click=apagar_reg,
                   disabled=ss.hist_sel == NOVO_REG)
+        b4.button("Não informar a antecessora deste talhão", on_click=marcar_sem_antecessora,
+                  disabled=ss.hist_tal in ss.ant_sem)
         if ss.hist_confirma:
             st.warning("Clique em **Confirmar exclusão** para apagar este registro.")
         if ss.hist_msg:
@@ -653,9 +682,11 @@ def K(campo: str) -> str:
 
 
 # --------------------------------------------------------------------- 5. plantio
-reg_ant = antecessora.mais_recente(registros(), tal_id)
+ant_nao_informada = ss.ant_modo == "nao" or tal_id in ss.ant_sem
+reg_ant = None if ant_nao_informada else antecessora.mais_recente(registros(), tal_id)
 ant = reg_ant.cultura if reg_ant else "nenhuma"
-txt_ant = f"{antecessora.CULTURAS[ant]} {reg_ant.safra}" if reg_ant else "não informada"
+txt_ant = f"{antecessora.CULTURAS[ant]} {reg_ant.safra}" if reg_ant else \
+    ("não informada (por escolha)" if ant_nao_informada else "não informada (sem registro no histórico)")
 cat_hib, avisos_hib = catalogo_hibridos()
 nomes_cat = [h.nome for h in cat_hib]
 SEM_CATALOGO = "__nao_cadastrado__"
@@ -726,7 +757,10 @@ with t_pl:
     st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_in) == "cerrado"
                else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
     for msg in avisos_hib:
-        st.warning(msg)
+        # aviso sobre um híbrido só aparece quando ele é o escolhido; avisos gerais da planilha sempre
+        nome_aviso = msg.split(":")[0]
+        if nome_aviso not in nomes_cat or nome_aviso == hib_sel:
+            st.warning(msg)
     validos, erros_pl = talhoes.validar(
         [talhoes.Campos(tal_id, cad["nome"], cad["area"], epoca, ant, plantio_in, prod_in, sis_in,
                         None if hib_sel == SEM_CATALOGO else hib_sel, hib_nome_in, ciclo_in)], cat_hib)
@@ -927,7 +961,9 @@ alertas = list(r.alertas) + alertas_prod
 if classe_janela == "Não recomendado":
     alertas.insert(0, f"Pelo catálogo, o plantio de {hib_nome} nesta data não é recomendado ({txt_janela}).")
 if not reg_ant:
-    alertas.insert(0, "Cultura antecessora não informada (aba 4): sem crédito de P e K e sem redução de N.")
+    alertas.insert(0, ("Cultura antecessora não informada" if ant_nao_informada else
+                       "Cultura antecessora sem registro no histórico (aba 4)") +
+                   ": sem crédito de P e K, sem redução de N e S cheio (30 kg/ha).")
 elif antecessora.chave_safra(reg_ant.safra)[1] < plantio.year - 1:
     alertas.insert(0, f"A antecessora mais recente registrada é da safra {reg_ant.safra}, distante do plantio em "
                       f"{plantio:%m/%Y}. Confira se falta registrar a cultura imediatamente anterior (aba 4).")
