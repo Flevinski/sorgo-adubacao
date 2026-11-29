@@ -82,7 +82,9 @@ class Entrada:
     aproveitamento_saldo: float = 0.5  # PREMISSA
     s_antecessora: float = 0.0  # kg/ha de S aplicados na antecessora no mesmo ano agrícola
     ajuste_n: float = 0
-    sem_analise: bool = False  # sem análise de solo: só reposição de P e K, sem calagem
+    sem_analise: bool = False
+    # Fatores de correção pelo pH, escolhidos pelo usuário (1 = sem correção)
+    fator_ph: dict = field(default_factory=dict)  # chaves N, P2O5, K2O, S  # sem análise de solo: só reposição de P e K, sem calagem
     # Coeficientes do híbrido (kg/t). Nutriente ausente = padrão Embrapa.
     exportacao: dict = field(default_factory=dict)
     extracao: dict = field(default_factory=dict)
@@ -275,6 +277,10 @@ def recomendar(e: Entrada) -> Resultado:
             if cp == "mb":
                 al.append("A tabela não tem coluna 'muito baixo'; usei a de 'baixo'. Considere correção.")
     p2o5 = max(0.0, p_base - cred_p)
+    fp = e.fator_ph.get("P2O5", 1.0)
+    if fp != 1.0:
+        mem.append(f"P₂O₅ × {fp:g} (correção pelo pH escolhida pelo usuário): {p2o5:.0f} → {p2o5 * fp:.0f} kg/ha.")
+        p2o5 *= fp
 
     # --- potássio ------------------------------------------------------------
     ck = "sem" if e.sem_analise else classe_k_mg(e.k_mg_dm3)
@@ -288,6 +294,10 @@ def recomendar(e: Entrada) -> Resultado:
         k_base = TAB_K2O[faixa][i]
         mem.append(f"K classe {NOMES[ck]} (CFSEMG), {e.k_mg_dm3:.0f} mg/dm³: {k_base} kg/ha.")
     k2o = max(0.0, k_base - cred_k)
+    fk = e.fator_ph.get("K2O", 1.0)
+    if fk != 1.0:
+        mem.append(f"K₂O × {fk:g} (correção pelo pH escolhida pelo usuário): {k2o:.0f} → {k2o * fk:.0f} kg/ha.")
+        k2o *= fk
     parcelar = k2o > 80 or (e.argila is not None and e.argila < 15)
     k_sem = k2o / 2 if parcelar else k2o
     k_cob = k2o / 2 if parcelar else 0.0
@@ -298,6 +308,11 @@ def recomendar(e: Entrada) -> Resultado:
     n_base = N_COBERTURA[faixa]
     red = REDUCAO_N_APOS_SOJA if e.antecessora == "soja" else 0
     n_cob = max(0.0, n_base - red + e.ajuste_n)
+    fn = e.fator_ph.get("N", 1.0)
+    if fn != 1.0:
+        mem.append(f"N em cobertura × {fn:g} (correção pelo pH escolhida pelo usuário): {n_cob:.0f} → "
+                   f"{n_cob * fn:.0f} kg/ha. A referência de N na semeadura também é multiplicada.")
+        n_cob *= fn
     if e.antecessora not in ("soja", "pousio", "nenhuma"):
         al.append("Não há ajuste oficial de N para esta antecessora (só para soja: −20 kg/ha). "
                   "Use o ajuste manual se tiver base local.")
@@ -319,7 +334,7 @@ def recomendar(e: Entrada) -> Resultado:
     else:
         gesso = (e.ca_subsuperficie is not None and e.ca_subsuperficie < 0.5) or \
                 (e.m_subsuperficie is not None and e.m_subsuperficie > 25)
-    s = max(0.0, S_ANUAL - e.s_antecessora)
+    s = max(0.0, S_ANUAL - e.s_antecessora) * e.fator_ph.get("S", 1.0)
     if e.s_antecessora:
         mem.append(f"S: {S_ANUAL:.0f} kg/ha por ano − {e.s_antecessora:g} aplicados na antecessora = {s:.0f} kg/ha "
                    "(premissa: a antecessora é do mesmo ano agrícola).")
@@ -329,7 +344,7 @@ def recomendar(e: Entrada) -> Resultado:
         al.append("Safrinha: a produtividade depende das últimas chuvas e do residual da safra de verão.")
 
     return Resultado(
-        sistema=sis, n_semeadura=N_SEMEADURA_CALCULO, n_cobertura=n_cob,
+        sistema=sis, n_semeadura=N_SEMEADURA_CALCULO * fn, n_cobertura=n_cob,
         p2o5=p2o5, k2o=k2o, k2o_semeadura=k_sem, k2o_cobertura=k_cob,
         classe_p=NOMES[cp], classe_k=NOMES[ck], calcario_t_ha=nc_cal, v_atual=v1, ctc=ctc,
         gesso_indicado=gesso, s_kg_ha=s, zn_kg_ha=zn, credito_p=cred_p, credito_k=cred_k,
@@ -355,7 +370,7 @@ def produtos(r: Resultado, modo: str, formulado: str = "08-28-16", fonte_p: floa
     linhas: list[tuple[str, str, float]] = []
     al: list[str] = []
     nome_n = "Ureia" if fonte_n == 45 else "Sulfato de amônio"
-    n_sem = float(N_SEMEADURA_CALCULO)
+    n_sem = float(r.n_semeadura)
     if modo == "formulado":
         g = parse_formulado(formulado)
         if not g:
@@ -379,7 +394,7 @@ def produtos(r: Resultado, modo: str, formulado: str = "08-28-16", fonte_p: floa
         if fonte_p == 52:
             n_sem = q * 0.11
         else:
-            linhas.append(("Semeadura (N)", nome_n, N_SEMEADURA_CALCULO / (fonte_n / 100)))
+            linhas.append(("Semeadura (N)", nome_n, r.n_semeadura / (fonte_n / 100)))
         if r.k2o_semeadura > 0:
             linhas.append(("Semeadura", "KCl", r.k2o_semeadura / (kcl / 100)))
     if r.n_cobertura > 0:

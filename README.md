@@ -77,10 +77,13 @@ Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes
 - **Chuva (comparação e reserva)**: NASA POWER, parâmetro `PRECTOTCORR` (precipitação diária corrigida, desde 1981). Demanda hídrica de referência de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
 - **Municípios**: [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) (licença MIT).
 
+- **pH e aproveitamento dos nutrientes**: Quadro 1 de Lopes & Guilherme, *Uso eficiente de fertilizantes e corretivos agrícolas*, Boletim Técnico 4, ANDA, 3ª ed., 2000, citando EMBRAPA (1980). pH em CaCl₂ convertido para água somando 0,6 (diferença média relatada em Ciência Rural, 1996, e PAB 25(4), 1990) — conversão aproximada.
+
 ## Premissas e limites
 
 - Premissas **não oficiais**, editáveis no app: aproveitamento de 50% do saldo da antecessora; N de semeadura calculado com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção de 5 kg/t entre 6 e 8 t/ha (interpolado).
 - K no modo Cerrado usa as classes da CFSEMG.
+- Correção da dose pelo pH: opcional, por nutriente, com fator escolhido pelo usuário (proposta = 100 ÷ % de assimilação; interpolação linear entre os pontos da tabela). A tabela é uma estimativa geral; corrigir a acidez com calagem costuma ser mais eficiente do que aumentar a dose.
 - Não implementado: tabelas oficiais de SP (Boletim 100), PR, RS/SC e demais estados (o app usa a CFSEMG como referência e avisa); dose de gesso; boro; ajuste de N para antecessoras que não sejam soja.
 - Chuva total não é balanço hídrico. Para risco por data de plantio, use o ZARC (MAPA).
 - A estação da ANA mede chuva num ponto, que pode estar a dezenas de km da lavoura. A NASA POWER vem de grade de satélite/reanálise e, no teste em Rio Verde-GO, deu chuva bem menor que a estação local. O app aceita CSV do pluviômetro da fazenda, que é a melhor fonte quando existe.

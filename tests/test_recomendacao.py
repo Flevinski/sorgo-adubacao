@@ -73,3 +73,11 @@ def test_sem_analise_reposicao():
     r = recomendar(Entrada(uf="MG", produtividade=7, **nada))
     assert r.p2o5 == pytest.approx(63) and r.k2o == pytest.approx(35)  # 7 x 9; 7 x 5 (interpolado)
     assert r.n_cobertura == 60  # N não depende da análise: 80 - 20 após soja
+
+
+def test_fator_ph_escolhido_pelo_usuario():
+    base = recomendar(Entrada())
+    r = recomendar(Entrada(fator_ph={"N": 2.0, "P2O5": 1.5, "K2O": 1.0, "S": 1.25}))
+    assert r.p2o5 == pytest.approx(base.p2o5 * 1.5) and r.k2o == base.k2o
+    assert r.n_cobertura == base.n_cobertura * 2 and r.n_semeadura == base.n_semeadura * 2
+    assert r.s_kg_ha == 30 * 1.25

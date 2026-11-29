@@ -25,7 +25,7 @@ def _recarregar_modulos_alterados():
 
 
 _recarregar_modulos_alterados()
-from sorgo import ana, antecessora, chuva, coordenadas, hibridos, municipios, solo, talhoes
+from sorgo import ana, antecessora, chuva, coordenadas, hibridos, municipios, ph, solo, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -694,8 +694,15 @@ if not an_d:
             st.info(f"Falta a análise de solo de {'a fazenda' if chave_solo == solo.FAZENDA else cad['nome']} (aba 3).")
     st.stop()
 txt_alt = "—" if cad.get("alt") is None else f"{cad['alt']:g} m"
+NUTRI_PH = {"N": "N", "P2O5": "P₂O₅", "K2O": "K₂O", "S": "S"}
 sem_analise = bool(an_d.get("sem"))
 an = solo.Analise(origem="sem análise") if sem_analise else solo.Analise(**an_d)
+if an.ph is not None:
+    ph_agua, ph_aprox = ph.ph_em_agua(an.ph, an.ph_metodo)
+    txt_ph = (f"pH {an.ph:g} em CaCl₂ ≈ {ph_agua:g} em água (conversão aproximada: +{ph.DIF_CACL2_AGUA:g})"
+              if ph_aprox else f"pH {ph_agua:g} em água").replace(".", ",")
+else:
+    ph_agua, ph_aprox, txt_ph = None, False, "pH não informado"
 txt_analise = "sem análise de solo (P e K por reposição)" if sem_analise else \
     ("média da fazenda" if chave_solo == solo.FAZENDA else "do talhão") + f" ({an.origem})"
 argila, extrator, p, k_mg, zn = an.argila, an.extrator_p, an.p, an.k, an.zn
@@ -766,6 +773,27 @@ with t3:
     c2.caption(f"S da antecessora descontado dos 30 kg/ha do ano: {s_ant:g} kg/ha.")
     n_adj = c3.number_input("Ajuste manual de N (kg/ha, ±)", -100.0, 100.0, 0.0, 5.0, key=K("n_adj"))
 
+    st.markdown("**Correção da dose pelo pH (opcional)**")
+    fator_ph = {}
+    if ph_agua is None:
+        st.caption("Sem pH na análise de solo: correção indisponível.")
+    else:
+        st.caption(f"{txt_ph}. Fator proposto = 100 ÷ % de assimilação no pH (Embrapa, 1980, em Lopes & "
+                   "Guilherme, ANDA 2000; entre os pontos da tabela, interpolação linear). Você decide se usa e "
+                   "qual fator.")
+        st.warning("A tabela é uma estimativa geral, de 1980, sem distinguir solo nem cultura. Aumentar a dose "
+                   "não substitui a calagem: corrigir a acidez costuma ser o caminho mais eficiente.")
+        cols = st.columns(4)
+        for col, (nut, rot) in zip(cols, NUTRI_PH.items()):
+            assim = ph.assimilacao(ph_agua, nut)
+            prop = ph.fator_correcao(ph_agua, nut)
+            col.markdown(f"**{rot}**: assimilação {assim:.0f}% · fator proposto {prop:g}".replace(".", ","))
+            usar = col.checkbox(f"Usar fator no {rot}", key=K(f"usa_ph_{nut}"))
+            f = col.number_input(f"Fator {rot}", min_value=0.5, max_value=5.0, value=float(prop), step=0.05,
+                                 key=K(f"fat_ph_{nut}_{prop:g}"), disabled=not usar)
+            if usar:
+                fator_ph[nut] = f
+
 with t4:
     st.caption("Valem para todos os talhões da fazenda.")
     st.markdown("**Calagem**")
@@ -788,7 +816,7 @@ e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=e
             produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
-            sem_analise=sem_analise, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
+            sem_analise=sem_analise, fator_ph=fator_ph, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
             exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
 r = recomendar(e)
 linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
@@ -870,8 +898,9 @@ with t_rec:
                  f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
     st.divider()
-    if an.ph is not None:
-        st.caption(f"pH do solo: {an.ph:g} em {solo.METODOS_PH[an.ph_metodo]}".replace(".", ","))
+    if fator_ph:
+        st.caption("Doses com correção pelo pH escolhida na aba 7: " +
+                   ", ".join(f"{NUTRI_PH[n]} × {f:g}" for n, f in fator_ph.items()).replace(".", ",") + ".")
     c1, c2, c3 = st.columns(3)
     c1.metric("N total (kg/ha)", f"{n_total:.0f}")
     c1.caption(f"{n_sem:.0f} na semeadura + {r.n_cobertura:.0f} em cobertura")
@@ -907,6 +936,16 @@ with t_rec:
     for a in alertas:
         st.warning(a)
 
+    if ph_agua is not None:
+        st.markdown("**Aproveitamento estimado pela acidez do solo**")
+        doses_ph = {"N": n_total, "P2O5": r.p2o5, "K2O": r.k2o, "S": r.s_kg_ha}
+        st.dataframe(pd.DataFrame([{
+            "Nutriente": NUTRI_PH[n], "Assimilação no pH (%)": round(ph.assimilacao(ph_agua, n)),
+            "Recomendado (kg/ha)": round(d), "Não aproveitado (kg/ha)": round(d * (1 - ph.assimilacao(ph_agua, n) / 100)),
+        } for n, d in doses_ph.items()]), hide_index=True)
+        st.caption(f"{txt_ph}. Estimativa geral (Embrapa, 1980, em Lopes & Guilherme, ANDA 2000), "
+                   "útil para mostrar o efeito da acidez; não é medida do talhão.")
+
     st.markdown("**Balanço do sorgo (kg/ha)**")
     bal = pd.DataFrame({
         "Recomendado": [n_total, r.p2o5, r.k2o],
@@ -930,7 +969,9 @@ with t_rec:
         f"Ponto do talhão: {lat:.5f}, {lon:.5f} ({origem_ponto})",
         f"Altitude média do talhão: {cad['alt']:g} m" if cad.get("alt") is not None else "Altitude média do talhão: -",
         f"Análise de solo: {txt_analise}",
-        f"pH: {an.ph:g} ({solo.METODOS_PH[an.ph_metodo]})" if an.ph is not None else "pH: -",
+        txt_ph,
+        ("Correção pelo pH: " + ", ".join(f"{n} x {f:g}" for n, f in fator_ph.items())) if fator_ph
+        else "Correção pelo pH: não usada",
         f"Cultura antecessora: {txt_ant}" + (f" — {reg_ant.prod_t:.2f} t/ha; aplicados N {reg_ant.n:g}, "
                                              f"P2O5 {reg_ant.p2o5:g}, K2O {reg_ant.k2o:g}, S {reg_ant.s:g} kg/ha"
                                              if reg_ant else ""),
