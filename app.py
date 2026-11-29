@@ -133,7 +133,8 @@ with t_tal:
         st.warning(msg)
     if lista_tal:
         area_tot = sum(t.area_ha for t in lista_tal)
-        st.caption(f"{len(lista_tal)} talhão(ões) válido(s), {area_tot:,.1f} ha.".replace(",", "X").replace(".", ",").replace("X", "."))
+        area_br = f"{area_tot:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        st.caption(f"{len(lista_tal)} talhão(ões) válido(s), {area_br} ha no total.")
         st.dataframe(pd.DataFrame([{
             "Talhão": t.nome, "Plantio": f"{t.plantio:%d/%m/%Y}", "Ciclo (dias)": t.ciclo,
             "Origem do ciclo": "catálogo" if t.hibrido_cadastrado else "informado",
