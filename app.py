@@ -109,11 +109,11 @@ with entrada:
                           help="Da semeadura à maturação fisiológica, conforme data/hibridos.xlsx.")
         else:
             hib_nome = c1.text_input("Nome do híbrido")
-            ciclo = int(c1.number_input("Ciclo (dias)", 60, 200, 115,
+            ciclo = int(c2.number_input("Ciclo (dias)", 60, 200, 115,
                                         help="Híbrido fora do catálogo: informe o ciclo da empresa de sementes."))
-        anos = int(c2.number_input("Anos de histórico", 3, 45, 20))
-        c1, _ = st.columns(2)
-        prod = c1.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
+        c1, c2 = st.columns(2)
+        anos = int(c1.number_input("Anos de histórico", 3, 45, 20))
+        prod = c2.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
                                help="Define a faixa da tabela de adubação e a reposição do que os grãos exportam.")
         if hib:
             coef = [f"{k} {v:g}" for k, v in hib.exportacao.items()]
