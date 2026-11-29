@@ -6,34 +6,26 @@ from sorgo import micros
 from sorgo.recomendacao import Entrada, recomendar
 
 
-def test_classes_cerrado():
-    faixa = micros.FAIXA_ADEQUADA["cerrado"]["Zn"]  # 1,1–1,6
-    assert micros.classe(0.9, faixa) == "baixo"
-    assert micros.classe(1.4, faixa) == "médio"
-    assert micros.classe(2.0, faixa) == "alto"
-
-
-def test_vale_a_maior_dose():
-    # Zn baixo: corretiva 5 kg/ha > extração; Zn alto com híbrido: vale a extração
-    d = micros.recomendar({"Zn": 0.5}, "cerrado", 5.0, {"Zn": 74.35}, {})
-    assert d["Zn"].dose == pytest.approx(5.0) and d["Zn"].criterio == "análise de solo"
+def test_dose_e_a_extracao_do_hibrido():
     d = micros.recomendar({"Zn": 3.0}, "cerrado", 5.0, {"Zn": 74.35}, {})
-    assert d["Zn"].dose == pytest.approx(74.35 * 5 / 1000) and d["Zn"].criterio == "extração do híbrido"
-    d = micros.recomendar({"Zn": 1.4}, "cerrado", 5.0, {}, {})
-    assert d["Zn"].dose == pytest.approx(0.25 * 5.0)
+    assert d["Zn"].dose == pytest.approx(74.35 * 5 / 1000) and d["Zn"].origem == "híbrido"
+    assert d["Zn"].classe == "acima da faixa adequada"  # a análise não muda a dose
 
 
-def test_sem_analise_usa_extracao_e_fe_fica_fora():
-    d = micros.recomendar({}, "mg", 5.0, {"B": 18.51, "Fe": 5529.25}, {})
+def test_sem_hibrido_usa_embrapa_ct258():
+    d = micros.recomendar({}, "mg", 6.53, {}, {})
+    assert d["Zn"].dose == pytest.approx(0.386) and d["Zn"].origem == "Embrapa (CT 258)"
+    assert d["Cu"].dose == pytest.approx(0.06668) and d["Mn"].dose == pytest.approx(0.632)
+    assert d["B"].dose == 0 and d["B"].origem == "sem referência"
     assert "Fe" not in d
-    assert d["B"].dose == pytest.approx(18.51 * 5 / 1000)
-    assert d["Cu"].dose == 0 and d["Cu"].classe == "sem análise"
 
 
 def test_recomendar_traz_micros():
-    r = recomendar(Entrada(zn=0.8, b=0.6, cu=None, mn=3.0, extracao={"Cu": 12.87}))
-    assert r.micros["Zn"].classe == "baixo" and r.micros["B"].classe == "alto"
+    r = recomendar(Entrada(zn=0.8, extracao={"Cu": 12.87, "B": 18.51}))
     assert r.micros["Cu"].dose == pytest.approx(12.87 * 5 / 1000)
+    assert r.micros["B"].origem == "híbrido"
+    assert r.micros["Mn"].origem == "Embrapa (CT 258)"
+    assert r.micros["Zn"].classe == "abaixo da faixa adequada"
 
 
 def test_nnls_bate_com_solucao_exata():

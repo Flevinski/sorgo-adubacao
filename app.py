@@ -1225,15 +1225,16 @@ with t_rec:
            {"Nutriente": "K₂O", "kg/ha": f"{r.k2o:.0f}", "Como foi definido": f"K {r.classe_k}"},
            {"Nutriente": "S", "kg/ha": f"{r.s_kg_ha:.0f}", "Como foi definido": "30 kg/ha por ano, menos o da antecessora"}]
     for n, d in r.micros.items():
-        partes = [f"análise: {d.classe}" + (f" ({d.teor:g} mg/dm³) → {d.dose_solo:.2f}" if d.teor is not None else "")]
-        if d.extracao is not None:
-            partes.append(f"extração do híbrido {d.extracao:.2f}")
-        tot.append({"Nutriente": n, "kg/ha": f"{d.dose:.2f}",
-                    "Como foi definido": "; ".join(partes) + f" → vale a maior ({d.criterio})"})
+        como = (f"extração {d.coef_g_t:.1f} g/t ({d.origem}) × {prod:.2f} t/ha" if d.coef_g_t is not None
+                else "sem coeficiente do híbrido nem referência da Embrapa")
+        if d.teor is not None:
+            como += f" · solo {d.teor:g} mg/dm³, {d.classe} (só informação)"
+        tot.append({"Nutriente": n, "kg/ha": f"{d.dose:.2f}", "Como foi definido": como})
     st.dataframe(pd.DataFrame(tot), hide_index=True)
-    fe_txt = f"Fe {an.fe:g} mg/dm³ na análise. " if an.fe is not None and not sem_analise else ""
-    st.caption(fe_txt + "Ferro sem dose: a Embrapa não recomenda Fe no solo (Doc. 80). Micronutrientes: vale a maior "
-               "entre a dose pela análise (Embrapa Cerrados, Doc. 80) e a extração do híbrido × produtividade.")
+    fe_coef = (hib.extracao.get("Fe") if hib else None) or micros.EXTRACAO_EMBRAPA["Fe"]
+    st.caption(f"Micronutrientes: dose = extração total do híbrido × produtividade; sem coeficiente do híbrido, média "
+               f"da Embrapa (Coelho, 2023, CT 258). Ferro sem dose (a Embrapa não recomenda Fe no solo); "
+               f"extração estimada {fe_coef * prod / 1000:.1f} kg/ha de Fe, só como informação.")
 
     st.markdown("**Produtos e doses (kg/ha)**")
     if fech.doses:

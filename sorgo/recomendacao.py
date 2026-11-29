@@ -351,15 +351,15 @@ def recomendar(e: Entrada) -> Resultado:
         mem.append(f"S: {S_ANUAL:.0f} kg/ha por ano − {e.s_antecessora:g} aplicados na antecessora = {s:.0f} kg/ha "
                    "(premissa: a antecessora é do mesmo ano agrícola).")
     teores = {} if e.sem_analise else {"B": e.b, "Cu": e.cu, "Mn": e.mn, "Zn": e.zn}
-    mic = _micros.recomendar(teores, sis, y, ext_sorgo, exp_sorgo)
+    mic = _micros.recomendar(teores, sis, y, e.extracao, e.exportacao)
     for d in mic.values():
-        partes = []
-        if d.dose_solo is not None:
-            partes.append(f"análise {d.teor:g} mg/dm³ ({d.classe}) → {d.dose_solo:.2f} kg/ha")
-        if d.extracao is not None:
-            partes.append(f"extração do híbrido {d.extracao:.2f} kg/ha")
-        mem.append(f"{d.nutriente}: " + ("; ".join(partes) or "sem análise e sem coeficiente")
-                   + f". Vale a maior: {d.dose:.2f} kg/ha ({d.criterio}).")
+        if d.coef_g_t is None:
+            mem.append(f"{d.nutriente}: sem coeficiente do híbrido e sem referência de extração da Embrapa: sem dose.")
+            al.append(f"{d.nutriente}: o híbrido não tem coeficiente de extração e a Embrapa não publica esse valor "
+                      "para o sorgo; dose não calculada.")
+        else:
+            mem.append(f"{d.nutriente}: extração {d.coef_g_t:.1f} g/t ({d.origem}) × {y:.2f} t/ha = {d.dose:.3f} kg/ha.")
+
 
     if e.epoca == "safrinha":
         al.append("Safrinha: a produtividade depende das últimas chuvas e do residual da safra de verão.")
