@@ -63,9 +63,9 @@ class Entrada:
     ca: float = 2.8
     mg: float = 0.9
     h_al: float = 4.2
-    zn: float = 1.4
-    ca_subsuperficie: float = 0.6
-    m_subsuperficie: float = 15
+    zn: float | None = 1.4
+    ca_subsuperficie: float | None = 0.6  # None = sem análise de 20–40 cm
+    m_subsuperficie: float | None = 15
     v_desejado: float = 60
     prnt: float = 85
     produtividade: float = 5.0
@@ -100,7 +100,7 @@ class Resultado:
     calcario_t_ha: float
     v_atual: float
     ctc: float
-    gesso_indicado: bool
+    gesso_indicado: bool | None  # None = sem análise de 20–40 cm
     s_kg_ha: float
     zn_kg_ha: str
     credito_p: float
@@ -297,9 +297,13 @@ def recomendar(e: Entrada) -> Resultado:
     ctc = sb + e.h_al
     v1 = 100 * sb / ctc if ctc else 0.0
     nc_cal = max(0.0, ctc * (e.v_desejado - v1) / (e.prnt or 100))
-    gesso = e.ca_subsuperficie < 0.5 or e.m_subsuperficie > 25
+    if e.ca_subsuperficie is None and e.m_subsuperficie is None:
+        gesso = None
+    else:
+        gesso = (e.ca_subsuperficie is not None and e.ca_subsuperficie < 0.5) or \
+                (e.m_subsuperficie is not None and e.m_subsuperficie > 25)
     s = 0.0 if e.s_aplicado_antecessora else 30.0
-    zn = "1 a 2" if e.zn < 1 else "0"
+    zn = "sem dado" if e.zn is None else ("1 a 2" if e.zn < 1 else "0")
 
     if e.epoca == "safrinha":
         al.append("Safrinha: a produtividade depende das últimas chuvas e do residual da safra de verão.")

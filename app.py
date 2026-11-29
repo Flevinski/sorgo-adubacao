@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import ana, chuva, coordenadas, hibridos, municipios, talhoes
+from sorgo import ana, chuva, coordenadas, hibridos, municipios, solo, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -70,9 +70,9 @@ st.caption("Uma recomendação por talhão: local, análise de solo, meta de pro
            "histórica. Os valores iniciais são um exemplo. Ferramenta de apoio: a recomendação final é do "
            "engenheiro-agrônomo responsável.")
 
-abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Plantio", "4. Chuva", "5. Análise de solo",
-                "6. Fósforo e antecessora", "7. Fertilizantes", "8. Recomendação"])
-t_faz, t_tal, t_pl, t_chuva, t2, t3, t4, t_rec = abas
+abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Análise de solo", "4. Plantio", "5. Chuva",
+                "6. Fósforo e antecessora", "7. Fertilizantes e corretivos", "8. Recomendação"])
+t_faz, t_tal, t_solo, t_pl, t_chuva, t3, t4, t_rec = abas
 
 # --------------------------------------------------------------------- 1. fazenda
 with t_faz:
@@ -205,15 +205,218 @@ with t_tal:
         st.caption(f"{len(ss.cad_talhoes)} talhão(ões), {area_br} ha no total. Os talhões ficam guardados enquanto "
                    "o app está aberto.")
 
+# --------------------------------------------------------------------- 3. análise de solo
+CAMPOS_TXT = ["argila", "p", "ca", "mg", "h_al", "zn", "ca_20_40", "m_20_40"]
+EXEMPLO_SOLO = solo.Analise(argila=45, p=7, k=55, ca=2.8, mg=0.9, h_al=4.2, zn=1.4, ca_20_40=0.6, m_20_40=15,
+                            origem="exemplo")
+if "solo" not in ss:
+    ss.solo = {solo.FAZENDA: EXEMPLO_SOLO.como_dict()}
+    ss.update(solo_modo="fazenda", solo_via="digitar", solo_msg=None)
+
+
+def alvo_solo():
+    return solo.FAZENDA if ss.solo_modo == "fazenda" else ss.get("solo_alvo")
+
+
+def nome_alvo(chave) -> str:
+    return "média da fazenda" if chave == solo.FAZENDA else ss.cad_talhoes.get(chave, {}).get("nome", "?")
+
+
+def carregar_solo():
+    d = ss.solo.get(alvo_solo()) or {}
+    for c in CAMPOS_TXT:
+        v = d.get(c)
+        ss[f"sf_{c}"] = "" if v is None else f"{v:g}".replace(".", ",")
+    k = d.get("k")
+    ss.sf_k = "" if k is None else f"{k:g}".replace(".", ",")
+    ss.sf_k_un = "mg/dm³"
+    ss.sf_extrator = d.get("extrator_p", "mehlich")
+    ss.solo_msg = None
+
+
+def analise_do_form() -> tuple[solo.Analise | None, list[str]]:
+    a, erros = solo.Analise(extrator_p=ss.sf_extrator), []
+    for c in CAMPOS_TXT + ["k"]:
+        try:
+            setattr(a, c, solo._num(ss[f"sf_{c}"]))
+        except ValueError:
+            erros.append(f"{solo.ROTULO[c]}: '{ss[f'sf_{c}']}' não é número")
+    if a.k is not None:
+        a.k = a.k * {"mg/dm³": 1, "cmolc/dm³": 391, "mmolc/dm³": 39.1}[ss.sf_k_un]
+    ruins = {e.split(":")[0] for e in erros}
+    return a, erros + [x for x in a.problemas() if x.split(":")[0] not in ruins]
+
+
+def salvar_solo():
+    alvo = alvo_solo()
+    if alvo is None:
+        ss.solo_msg = ("erro", "Escolha o talhão.")
+        return
+    a, erros = analise_do_form()
+    if erros:
+        ss.solo_msg = ("erro", "Análise não salva: " + "; ".join(erros) + ".")
+        return
+    a.origem = ss.get("sf_origem", "digitada")
+    ss.solo[alvo] = a.como_dict()
+    ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} salva.")
+    ss.sf_origem = "digitada"
+
+
+def apagar_solo():
+    alvo = alvo_solo()
+    if ss.solo.pop(alvo, None) is not None:
+        ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} apagada.")
+    carregar_solo()
+    ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} apagada.")
+
+
+def pdf_para_form(leitura: solo.LeituraPDF, arquivo: str):
+    a = leitura.analise
+    for c in CAMPOS_TXT:
+        if c in leitura.encontrados:
+            ss[f"sf_{c}"] = f"{getattr(a, c):g}".replace(".", ",")
+    if "k" in leitura.encontrados:
+        ss.sf_k, ss.sf_k_un = f"{a.k:g}".replace(".", ","), "mg/dm³"
+    ss.sf_extrator = a.extrator_p
+    ss.sf_origem = f"PDF {arquivo}"
+    ss.solo_via = "digitar"
+    ss.solo_msg = ("ok", "Valores do PDF levados para o formulário. Confira cada um e clique em Salvar análise.")
+
+
+def salvar_excel(lidas: dict):
+    n = 0
+    por_nome = {d["nome"]: i for i, d in ss.cad_talhoes.items()}
+    for nome, a in lidas.items():
+        chave = solo.FAZENDA if nome == solo.FAZENDA else por_nome.get(nome)
+        if chave is not None and a.completa:
+            ss.solo[chave] = a.como_dict()
+            n += 1
+    carregar_solo()
+    ss.solo_msg = ("ok", f"{n} análise(s) da planilha salva(s).")
+
+
+if "sf_argila" not in ss:
+    carregar_solo()
+
+with t_solo:
+    c1, c2 = st.columns(2)
+    c1.radio("Análise usada nos talhões", ["fazenda", "talhao"], key="solo_modo", on_change=carregar_solo,
+             format_func={"fazenda": "Média da fazenda (uma para todos)", "talhao": "Uma por talhão"}.get)
+    c2.radio("Forma de inserir", ["digitar", "excel", "pdf"], key="solo_via",
+             format_func={"digitar": "Digitar", "excel": "Planilha Excel", "pdf": "PDF do laboratório"}.get)
+    if ss.solo_modo == "talhao":
+        if not ss.cad_talhoes:
+            st.info("Cadastre os talhões na aba 2.")
+        else:
+            if ss.get("solo_alvo") not in ss.cad_talhoes:
+                ss.solo_alvo = next(iter(ss.cad_talhoes))
+                carregar_solo()
+            st.selectbox("Talhão", list(ss.cad_talhoes), key="solo_alvo", on_change=carregar_solo,
+                         format_func=lambda i: ss.cad_talhoes[i]["nome"])
+
+    if ss.solo_via == "digitar":
+        st.markdown(f"**Análise de {nome_alvo(alvo_solo())}** — camada 0–20 cm")
+        c1, c2 = st.columns(2)
+        c1.text_input("Argila (%)", key="sf_argila", placeholder="ex.: 45")
+        c2.selectbox("Extrator de P", list(solo.EXTRATORES), key="sf_extrator", format_func=solo.EXTRATORES.get)
+        c1, c2 = st.columns(2)
+        c1.text_input("P (mg/dm³)", key="sf_p", placeholder="ex.: 7,2")
+        ck1, ck2 = c2.columns([3, 2])
+        ck1.text_input("K", key="sf_k", placeholder="ex.: 55")
+        ck2.selectbox("Unidade de K", ["mg/dm³", "cmolc/dm³", "mmolc/dm³"], key="sf_k_un")
+        c1, c2 = st.columns(2)
+        c1.text_input("Ca (cmolc/dm³)", key="sf_ca")
+        c2.text_input("Mg (cmolc/dm³)", key="sf_mg")
+        c1, c2 = st.columns(2)
+        c1.text_input("H+Al (cmolc/dm³)", key="sf_h_al")
+        c2.text_input("Zn (mg/dm³, Mehlich-1) — opcional", key="sf_zn")
+        st.markdown("**Camada 20–40 cm** (opcional; sem ela o app não avalia o gesso)")
+        c1, c2 = st.columns(2)
+        c1.text_input("Ca 20–40 cm (cmolc/dm³)", key="sf_ca_20_40")
+        c2.text_input("m% 20–40 cm (saturação por Al)", key="sf_m_20_40")
+        st.caption("Use vírgula ou ponto nos decimais.")
+        b1, b2 = st.columns(2)
+        b1.button("Salvar análise", type="primary", on_click=salvar_solo)
+        b2.button("Apagar análise", on_click=apagar_solo, disabled=alvo_solo() not in ss.solo)
+
+    elif ss.solo_via == "excel":
+        st.markdown("1. Baixe a planilha modelo (já vem com os talhões cadastrados). "
+                    "2. Preencha uma linha por talhão — ou só a linha FAZENDA, para a média. 3. Envie a planilha.")
+        nomes_tal = [d["nome"] for d in ss.cad_talhoes.values()]
+        st.download_button("Baixar planilha modelo", solo.modelo_excel(nomes_tal if ss.solo_modo == "talhao" else []),
+                           file_name="analises_solo_modelo.xlsx")
+        arq_x = st.file_uploader("Planilha preenchida (.xlsx)", type=["xlsx"], key="solo_xlsx")
+        if arq_x:
+            try:
+                lidas, avisos_x = solo.ler_excel(arq_x, nomes_tal)
+            except Exception as ex:  # planilha corrompida ou em outro formato
+                lidas, avisos_x = {}, [f"Não consegui ler a planilha ({ex.__class__.__name__})."]
+            for a_ in avisos_x:
+                st.warning(a_)
+            if ss.solo_modo == "fazenda":
+                lidas = {k: v for k, v in lidas.items() if k == solo.FAZENDA}
+                if not lidas:
+                    st.warning("Para a média da fazenda, a planilha precisa de uma linha com talhao = FAZENDA.")
+            else:
+                lidas = {k: v for k, v in lidas.items() if k != solo.FAZENDA}
+            if lidas:
+                st.dataframe(pd.DataFrame([{"Talhão": "FAZENDA" if k == solo.FAZENDA else k,
+                                            "Situação": "ok" if a.completa else "; ".join(a.problemas())}
+                                           for k, a in lidas.items()]), hide_index=True)
+                st.button("Salvar análises da planilha", type="primary", on_click=salvar_excel, args=(lidas,),
+                          disabled=not any(a.completa for a in lidas.values()))
+
+    else:  # pdf
+        st.markdown(f"Envie o laudo em PDF de **{nome_alvo(alvo_solo())}**. O app procura os teores no texto e "
+                    "leva os valores para o formulário, para você conferir antes de salvar.")
+        st.caption("A leitura depende do leiaute de cada laboratório e pode errar ou não achar valores. "
+                   "PDF escaneado (imagem) não tem texto e não é lido.")
+        arq_p = st.file_uploader("Laudo (.pdf)", type=["pdf"], key="solo_pdf")
+        if arq_p:
+            try:
+                leitura = solo.ler_pdf(arq_p)
+            except Exception as ex:
+                leitura = None
+                st.error(str(ex) if isinstance(ex, ValueError) else f"Não consegui ler o PDF ({ex.__class__.__name__}).")
+            if leitura:
+                if leitura.encontrados:
+                    st.dataframe(pd.DataFrame([{"Campo": solo.ROTULO[c], "Valor lido": getattr(leitura.analise, c),
+                                                "Linha do PDF": linha} for c, linha in leitura.encontrados.items()]),
+                                 hide_index=True)
+                    faltam = [solo.ROTULO[c] for c, *_ in solo.CAMPOS if c not in leitura.encontrados]
+                    if faltam:
+                        st.caption("Não encontrados: " + ", ".join(faltam) + ". Complete no formulário.")
+                    st.button("Levar para o formulário", type="primary", on_click=pdf_para_form,
+                              args=(leitura, arq_p.name))
+                else:
+                    st.warning("Não encontrei teores no texto deste PDF. Digite os valores ou use a planilha.")
+                with st.expander("Texto extraído do PDF"):
+                    st.text(leitura.texto[:5000])
+
+    if ss.solo_msg:
+        (st.success if ss.solo_msg[0] == "ok" else st.error)(ss.solo_msg[1])
+    st.markdown("**Análises salvas**")
+    linhas_solo = []
+    if ss.solo_modo == "fazenda":
+        d = ss.solo.get(solo.FAZENDA)
+        linhas_solo.append({"Análise": "Média da fazenda", "Situação": "salva" if d else "falta",
+                            "Origem": d["origem"] if d else "—"})
+    else:
+        for i, dt in ss.cad_talhoes.items():
+            d = ss.solo.get(i)
+            linhas_solo.append({"Talhão": dt["nome"], "Situação": "salva" if d else "falta",
+                                "Origem": d["origem"] if d else "—"})
+    st.dataframe(pd.DataFrame(linhas_solo), hide_index=True)
+
 if not ss.cad_talhoes:
-    for aba in (t_pl, t_chuva, t2, t3, t_rec):
+    for aba in (t_pl, t_chuva, t3, t_rec):
         with aba:
             st.info("Cadastre e salve ao menos um talhão na aba 2.")
     st.stop()
 
 tal_id = st.sidebar.selectbox("Talhão em análise", list(ss.cad_talhoes),
                               format_func=lambda i: f"{ss.cad_talhoes[i]['nome']} — {ss.cad_talhoes[i]['area']:g} ha")
-st.sidebar.caption("As abas 3 a 6 e 8 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
+st.sidebar.caption("As abas 4 a 6 e 8 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
                    "enquanto o app está aberto.")
 cad = ss.cad_talhoes[tal_id]
 
@@ -267,16 +470,27 @@ with t_pl:
         st.error("Falta completar: " + "; ".join(erros_pl[tal_id]) + ".")
 
 if not validos:
-    for aba in (t_chuva, t2, t3, t_rec):
+    for aba in (t_chuva, t3, t_rec):
         with aba:
-            st.info(f"Complete o plantio de {cad['nome']} na aba 3.")
+            st.info(f"Complete o plantio de {cad['nome']} na aba 4.")
     st.stop()
 
 tal = validos[0]
+chave_solo = solo.FAZENDA if ss.solo_modo == "fazenda" else tal_id
+an_d = ss.solo.get(chave_solo)
+if not an_d:
+    for aba in (t_chuva, t3, t_rec):
+        with aba:
+            st.info(f"Falta a análise de solo de {'a fazenda' if chave_solo == solo.FAZENDA else cad['nome']} (aba 3).")
+    st.stop()
+an = solo.Analise(**an_d)
+txt_analise = ("média da fazenda" if chave_solo == solo.FAZENDA else "do talhão") + f" ({an.origem})"
+argila, extrator, p, k_mg, zn = an.argila, an.extrator_p, an.p, an.k, an.zn
+ca_, mg_, hal, ca2, m2 = an.ca, an.mg, an.h_al, an.ca_20_40, an.m_20_40
 epoca, ant, plantio, prod_sc, prod = tal.epoca, tal.antecessora, tal.plantio, tal.prod_sc, tal.prod_t
 sis_escolha, hib, hib_nome, ciclo = tal.sistema, tal.hibrido_cadastrado, tal.hibrido, tal.ciclo
 lat, lon, origem_ponto = ponto_do_talhao(cad)
-for aba in (t_chuva, t2, t3, t_rec):
+for aba in (t_chuva, t3, t_rec):
     with aba:
         st.info(f"Talhão: **{tal.nome}** ({tal.area_ha:g} ha) — plantio {plantio:%d/%m/%Y}, "
                 f"{talhoes.EPOCAS[epoca].lower()}, meta {prod_sc:.0f} sc/ha. Troque o talhão na barra lateral.")
@@ -310,34 +524,12 @@ with t_chuva:
     elif fonte == "csv":
         arq = st.file_uploader("CSV com coluna de data e coluna de chuva (mm)", type=["csv", "txt"])
 
-with t2:
-    c1, c2, c3 = st.columns(3)
-    argila = c1.number_input("Argila (%)", 0.0, 100.0, 45.0, 1.0, key=K("argila"))
-    extrator = c2.selectbox("Extrator de P", ["mehlich", "resina"], key=K("extrator"),
-                            format_func={"mehlich": "Mehlich-1", "resina": "Resina"}.get)
-    p = c3.number_input("P (mg/dm³)", 0.0, 500.0, 7.0, 0.1, key=K("p"))
-    c1, c2, c3 = st.columns(3)
-    k_val = c1.number_input("K", 0.0, 2000.0, 55.0, 1.0, key=K("k"))
-    k_un = c2.selectbox("Unidade de K", ["mg/dm³", "cmolc/dm³", "mmolc/dm³"], key=K("k_un"))
-    k_mg = k_val * {"mg/dm³": 1, "cmolc/dm³": 391, "mmolc/dm³": 39.1}[k_un]
-    zn = c3.number_input("Zn (mg/dm³, Mehlich-1)", 0.0, 100.0, 1.4, 0.1, key=K("zn"))
-    c1, c2, c3 = st.columns(3)
-    ca_ = c1.number_input("Ca (cmolc/dm³)", 0.0, 30.0, 2.8, 0.1, key=K("ca"))
-    mg_ = c2.number_input("Mg (cmolc/dm³)", 0.0, 30.0, 0.9, 0.1, key=K("mg"))
-    hal = c3.number_input("H+Al (cmolc/dm³)", 0.0, 30.0, 4.2, 0.1, key=K("hal"))
-    st.markdown("**Subsuperfície (20–40 cm) e calagem**")
-    c1, c2, c3, c4 = st.columns(4)
-    ca2 = c1.number_input("Ca 20–40 (cmolc/dm³)", 0.0, 30.0, 0.6, 0.1, key=K("ca2"))
-    m2 = c2.number_input("m% 20–40", 0.0, 100.0, 15.0, 1.0, key=K("m2"))
-    v2 = c3.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).", key=K("v2"))
-    prnt = c4.number_input("PRNT (%)", 1.0, 150.0, 85.0, 1.0, key=K("prnt"))
-
 with t3:
     c2, c3 = st.columns(2)
     nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], key=K("nc"),
                           format_func=lambda x: f"{x}% do potencial")
     anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1, key=K("anos_corr")))
-    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 3)")
+    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 4)")
     c1, c2, c3 = st.columns(3)
     ya = c1.number_input("Produtividade da antecessora (t/ha)", 0.0, 20.0, 3.8, 0.1, key=K("ya"))
     pa = c2.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0, key=K("pa"))
@@ -357,6 +549,11 @@ with t3:
 
 with t4:
     st.caption("Valem para todos os talhões da fazenda.")
+    st.markdown("**Calagem**")
+    c1, c2 = st.columns(2)
+    v2 = c1.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).", key="v2")
+    prnt = c2.number_input("PRNT do calcário (%)", 1.0, 150.0, 85.0, 1.0, key="prnt")
+    st.markdown("**Fertilizantes**")
     c1, c2 = st.columns(2)
     modo = c1.radio("Modo", ["formulado", "simples"], format_func={"formulado": "Formulado NPK + complementos", "simples": "Fontes simples"}.get)
     formulado = c2.text_input("Formulado (N-P₂O₅-K₂O)", "08-28-16")
@@ -384,7 +581,7 @@ ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
     if fonte == "csv":
         if arq is None:
-            raise ValueError("Envie o CSV do pluviômetro na aba 4.")
+            raise ValueError("Envie o CSV do pluviômetro na aba 5.")
         est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
     elif fonte == "ana" and erro_inv:
@@ -442,7 +639,8 @@ with t_rec:
     id1, id2 = st.columns(2)
     id1.markdown(f"**Produtor:** {produtor or '—'}  \n**Fazenda:** {fazenda or '—'}  \n"
                  f"**Ponto:** {lat:.5f}, {lon:.5f} ({origem_ponto})  \n"
-                 f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)")
+                 f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)  \n"
+                 f"**Análise de solo:** {txt_analise}")
     id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {talhoes.ANTECESSORAS[ant]}  \n"
                  f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
@@ -461,13 +659,15 @@ with t_rec:
 
     st.markdown("**Outros pontos**")
     outros = [
-        ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 2."
+        ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 5."
          if est else (erro_chuva or "Sem dados de chuva.")),
         ("Calagem", f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
-        ("Gesso", "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
+        ("Gesso", "Sem análise de 20–40 cm: não avaliado." if r.gesso_indicado is None else
+         "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
          if r.gesso_indicado else "Sem indicação pelos critérios de 20–40 cm."),
         ("Enxofre", f"{r.s_kg_ha:.0f} kg/ha de S por ano" if r.s_kg_ha else "Antecessora já recebeu S: sem dose extra."),
-        ("Zinco", "1 a 2 kg/ha de Zn (Zn < 1 mg/dm³)" if r.zn_kg_ha != "0" else f"Zn {zn:.1f} mg/dm³: sem dose."),
+        ("Zinco", "Zn não informado na análise." if zn is None else
+         "1 a 2 kg/ha de Zn (Zn < 1 mg/dm³)" if r.zn_kg_ha != "0" else f"Zn {zn:.1f} mg/dm³: sem dose."),
     ]
     st.dataframe(pd.DataFrame(outros, columns=["Item", "Recomendação"]), hide_index=True)
 
@@ -495,6 +695,7 @@ with t_rec:
         f"Município/Estado: {mun_nome}/{uf}",
         f"Talhão: {tal.nome} ({tal.area_ha:g} ha)",
         f"Ponto do talhão: {lat:.5f}, {lon:.5f} ({origem_ponto})",
+        f"Análise de solo: {txt_analise}",
         f"Cultura antecessora: {talhoes.ANTECESSORAS[ant]}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
         f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",

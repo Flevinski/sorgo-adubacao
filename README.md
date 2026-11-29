@@ -15,9 +15,10 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 
 1. **Fazenda**: produtor, fazenda, GPS, município e estado.
 2. **Talhões**: cadastro de um talhão por vez (nome, área e GPS opcional), com os botões Salvar, Novo e Apagar. O ponto de cada talhão segue a prioridade: GPS do talhão → GPS da fazenda → sede do município.
-3. **Plantio** do talhão escolhido na barra lateral: época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido (ciclo do catálogo ou informado).
-4. **Chuva**, 5. **Análise de solo** e 6. **Fósforo e antecessora**: também do talhão escolhido; cada talhão guarda os próprios valores.
-7. **Fertilizantes**: valem para a fazenda inteira.
+3. **Análise de solo**: média da fazenda (uma para todos os talhões) ou uma por talhão. Entrada digitada, por planilha Excel (modelo para baixar no app) ou por PDF do laboratório (leitura aproximada, que leva os valores ao formulário para conferência).
+4. **Plantio** do talhão escolhido na barra lateral: época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
+5. **Chuva** e 6. **Fósforo e antecessora**: também do talhão escolhido.
+7. **Fertilizantes e corretivos**: V% desejado, PRNT e fertilizantes, para a fazenda inteira.
 8. **Recomendação** do talhão escolhido.
 
 Os dados ficam só na sessão aberta: ao fechar o app, eles se perdem (salvar e abrir o projeto da fazenda é o próximo passo).
@@ -58,6 +59,7 @@ Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes
 | `sorgo/recomendacao.py` | Tabelas, coeficientes e cálculo (com a fonte de cada número) |
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
+| `sorgo/solo.py` | Análise de solo: validação, planilha modelo, leitura de Excel e de PDF |
 | `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |
 | `sorgo/hibridos.py` + `data/hibridos.xlsx` | Catálogo de híbridos (ciclo e coeficientes) |
 | `sorgo/municipios.py` + `data/municipios.csv` | Coordenadas dos 5.570 municípios |
