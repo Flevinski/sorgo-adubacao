@@ -6,7 +6,7 @@ from sorgo.recomendacao import (Entrada, classe_k_mg, classe_p_cerrado, classe_p
 
 def test_exemplo_cerrado_bate_com_a_pagina():
     # Mesmo exemplo da calculadora em HTML: GO, argila 45%, P 7, K 55, soja antes.
-    r = recomendar(Entrada())
+    r = recomendar(Entrada(p_corretivo=True))
     assert r.sistema == "cerrado"
     assert r.classe_p == "médio" and r.classe_k == "médio"
     # corretiva (11-7)*18 = 72; manutenção 5*4,9 = 24,5; crédito (90-3,8*15)*50% = 16,5
@@ -81,3 +81,10 @@ def test_fator_ph_escolhido_pelo_usuario():
     assert r.p2o5 == pytest.approx(base.p2o5 * 1.5) and r.k2o == base.k2o
     assert r.n_cobertura == base.n_cobertura * 2 and r.n_semeadura == base.n_semeadura * 2
     assert r.s_kg_ha == 30 * 1.25
+
+
+def test_p_corretivo_desligado_por_padrao():
+    r = recomendar(Entrada())
+    # só manutenção: 5 t x 4,9 - crédito 16,5
+    assert r.p2o5 == pytest.approx(5 * 2.14 * 2.29 - 16.5)
+    assert any("corretiva desligada" in a and "72" in a for a in r.alertas)

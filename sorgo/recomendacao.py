@@ -70,6 +70,7 @@ class Entrada:
     v_desejado: float = 60
     prnt: float = 85
     produtividade: float = 5.0
+    p_corretivo: bool = False  # adubação corretiva de P (sistema Cerrado): só se o usuário escolher
     nc_cerrado_pct: int = 80  # 80 ou 90
     anos_correcao_p: int = 1
     antecessora: str = "soja"
@@ -255,14 +256,20 @@ def recomendar(e: Entrada) -> Resultado:
         fat = 1.4 if e.nc_cerrado_pct == 90 else 1.0
         nc = (NC_RESINA_CERRADO if e.extrator_p == "resina" else lin[1]) * fat
         ctp = lin[3] if e.extrator_p == "resina" else lin[2]
-        corr = max(0.0, nc - e.p) * ctp if cp in ("mb", "b", "m") else 0.0
+        falta_p = max(0.0, nc - e.p) * ctp if cp in ("mb", "b", "m") else 0.0
+        corr = falta_p if e.p_corretivo else 0.0
         anos = max(1, int(round(e.anos_correcao_p)))
         fm = {"al": 2 / 3, "mal": 0.0}.get(cp, 1.0)
         man = y * exp_sorgo["P2O5"]
         p_base = corr / anos + man * fm
-        mem.append(f"P classe {NOMES[cp]} (Cerrado). Corretiva = ({nc:.1f} − {e.p:.1f}) × CTP {ctp} = "
-                   f"{corr:.0f} kg/ha{f' em {anos} anos' if anos > 1 else ''}. "
+        txt_corr = (f"Corretiva = ({nc:.1f} − {e.p:.1f}) × CTP {ctp} = {corr:.0f} kg/ha"
+                    f"{f' em {anos} anos' if anos > 1 else ''}. ") if e.p_corretivo else \
+            "Corretiva não usada (opção do usuário). "
+        mem.append(f"P classe {NOMES[cp]} (Cerrado). {txt_corr}"
                    f"Manutenção = {y:.1f} t × {exp_sorgo['P2O5']:.1f} kg/t × {fm:.0%} = {man * fm:.0f}.")
+        if falta_p and not e.p_corretivo:
+            al.append(f"P {NOMES[cp]} no sistema Cerrado e adubação corretiva desligada: a dose é só manutenção. "
+                      f"A correção completa seria de cerca de {falta_p:.0f} kg/ha de P₂O₅ (aba 7).")
         if cp == "mal":
             al.append("P muito alto: a manutenção pode ser suspensa por um ano ou mais (Embrapa CT 33).")
     else:

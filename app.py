@@ -897,10 +897,21 @@ with t_chuva:
             erro_inv = "Nenhuma estação pluviométrica da ANA com histórico a até 60 km."
 
 with t3:
-    c2, c3 = st.columns(2)
-    nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], key=K("nc"),
-                          format_func=lambda x: f"{x}% do potencial")
-    anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1, key=K("anos_corr")))
+    st.markdown("**Adubação corretiva de P**")
+    if sistema_para(uf, sis_escolha) != "cerrado":
+        p_corr = False
+        nc_pct, anos_corr = 80, 1
+        st.caption("Não se aplica: no sistema CFSEMG a tabela já define a dose pela classe de P.")
+    else:
+        p_corr = st.checkbox("Usar adubação corretiva de P (Embrapa Cerrados)", key=K("usa_pcorr"),
+                             help="Desligada: a dose de P é só a manutenção (reposição da exportação).")
+        c2, c3 = st.columns(2)
+        nc_pct = c2.selectbox("Nível crítico", [80, 90], key=K("nc"), disabled=not p_corr,
+                              format_func=lambda x: f"{x}% do potencial")
+        anos_corr = int(c3.number_input("Aplicar a correção em (anos)", 1, 10, 1, key=K("anos_corr"),
+                                        disabled=not p_corr))
+        if not p_corr:
+            st.caption("Corretiva desligada: com P baixo ou médio, a recomendação avisa quanto faltaria para corrigir.")
     st.markdown(f"**Cultura antecessora:** {txt_ant} (histórico na aba 4)")
     if reg_ant:
         st.caption(f"Produtividade {reg_ant.prod_t:.2f} t/ha · aplicados: N {reg_ant.n:g}, P₂O₅ {reg_ant.p2o5:g}, "
@@ -965,7 +976,7 @@ with t4:
 # --------------------------------------------------------------------- cálculos
 e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=extrator, p=p, k_mg_dm3=k_mg,
             ca=ca_, mg=mg_, h_al=hal, zn=zn, ca_subsuperficie=ca2, m_subsuperficie=m2, v_desejado=v2, prnt=prnt,
-            produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
+            produtividade=prod, p_corretivo=p_corr, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
             sem_analise=sem_analise, fator_ph=fator_ph, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
