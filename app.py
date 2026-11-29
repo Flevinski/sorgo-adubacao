@@ -167,8 +167,7 @@ def campos_talhao(i: int, n: int):
             c1.markdown(f"**Ciclo:** {h.ciclo_dias} dias (do catálogo)")
         if prod_sc:
             st.caption(f"{prod_sc:.0f} sc/ha = {prod_sc * KG_SACA / 1000:.2f} t/ha".replace(".", ","))
-        espaco, botao = st.columns([4, 1])
-        botao.button("Remover talhão", key=f"tal{i}_remover", on_click=remover_talhao, args=(i,),
+        st.button("Remover este talhão", key=f"tal{i}_remover", on_click=remover_talhao, args=(i,),
                      disabled=len(st.session_state.tal_ids) == 1)
         caixa_erros = st.empty()
     return talhoes.Campos(i, nome, area, epoca, ant, plantio, prod_sc, sis,
@@ -200,7 +199,7 @@ if not lista_tal:
 
 tal = st.sidebar.selectbox("Talhão em análise", lista_tal, format_func=lambda t: f"{t.nome} — {t.area_ha:g} ha")
 st.sidebar.caption("As abas 3 a 5 e 7 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
-                   "durante o uso (renomear o talhão zera os dados dele).")
+                   "enquanto o app está aberto.")
 
 
 def K(campo: str) -> str:
