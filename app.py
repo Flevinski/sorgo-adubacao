@@ -340,8 +340,9 @@ with t_solo:
         b2.button("Apagar análise", on_click=apagar_solo, disabled=alvo_solo() not in ss.solo)
 
     elif ss.solo_via == "excel":
-        st.markdown("1. Baixe a planilha modelo (já vem com os talhões cadastrados). "
-                    "2. Preencha uma linha por talhão — ou só a linha FAZENDA, para a média. 3. Envie a planilha.")
+        st.markdown("1. Baixe a planilha modelo (já vem com os talhões cadastrados).\n"
+                    "2. Preencha uma linha por talhão — ou só a linha FAZENDA, para a média.\n"
+                    "3. Envie a planilha preenchida e clique em Salvar.")
         nomes_tal = [d["nome"] for d in ss.cad_talhoes.values()]
         st.download_button("Baixar planilha modelo", solo.modelo_excel(nomes_tal if ss.solo_modo == "talhao" else []),
                            file_name="analises_solo_modelo.xlsx")
