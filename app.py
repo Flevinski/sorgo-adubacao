@@ -215,6 +215,8 @@ if "solo" not in ss:
 
 
 def alvo_solo():
+    if ss.solo_modo == "sem":
+        return None
     return solo.FAZENDA if ss.solo_modo == "fazenda" else ss.get("solo_alvo")
 
 
@@ -262,6 +264,13 @@ def salvar_solo():
     ss.sf_origem = "digitada"
 
 
+def talhao_sem_analise():
+    alvo = alvo_solo()
+    ss.solo[alvo] = {"sem": True, "origem": "sem análise"}
+    carregar_solo()
+    ss.solo_msg = ("ok", f"{nome_alvo(alvo)} marcado como sem análise de solo.")
+
+
 def apagar_solo():
     alvo = alvo_solo()
     if ss.solo.pop(alvo, None) is not None:
@@ -300,10 +309,12 @@ if "sf_argila" not in ss:
 
 with t_solo:
     c1, c2 = st.columns(2)
-    c1.radio("Análise usada nos talhões", ["fazenda", "talhao"], key="solo_modo", on_change=carregar_solo,
-             format_func={"fazenda": "Média da fazenda (uma para todos)", "talhao": "Uma por talhão"}.get)
-    c2.radio("Forma de inserir", ["digitar", "excel", "pdf"], key="solo_via",
-             format_func={"digitar": "Digitar", "excel": "Planilha Excel", "pdf": "PDF do laboratório"}.get)
+    c1.radio("Análise usada nos talhões", ["fazenda", "talhao", "sem"], key="solo_modo", on_change=carregar_solo,
+             format_func={"fazenda": "Média da fazenda (uma para todos)", "talhao": "Uma por talhão",
+                          "sem": "Não temos análise de solo"}.get)
+    if ss.solo_modo != "sem":
+        c2.radio("Forma de inserir", ["digitar", "excel", "pdf"], key="solo_via",
+                 format_func={"digitar": "Digitar", "excel": "Planilha Excel", "pdf": "PDF do laboratório"}.get)
     if ss.solo_modo == "talhao":
         if not ss.cad_talhoes:
             st.info("Cadastre os talhões na aba 2.")
@@ -314,7 +325,13 @@ with t_solo:
             st.selectbox("Talhão", list(ss.cad_talhoes), key="solo_alvo", on_change=carregar_solo,
                          format_func=lambda i: ss.cad_talhoes[i]["nome"])
 
-    if ss.solo_via == "digitar":
+    if ss.solo_modo == "sem":
+        st.info("Sem análise de solo, a recomendação de **P e K só repõe o que os grãos exportam** (Embrapa). "
+                "Isso supõe solo já corrigido, com teores médios ou acima; em solo pobre a dose fica baixa. "
+                "**Calagem, gesso e micronutrientes não são avaliados.** O N não muda, porque não depende da "
+                "análise. Se só alguns talhões não tiverem análise, escolha \"Uma por talhão\" e marque esses "
+                "talhões como sem análise.")
+    elif ss.solo_via == "digitar":
         st.markdown(f"**Análise: {nome_alvo(alvo_solo())}** — camada 0–20 cm")
         c1, c2 = st.columns(2)
         c1.text_input("Argila (%)", key="sf_argila", placeholder="ex.: 45")
@@ -345,9 +362,11 @@ with t_solo:
         c1.text_input("Ca 20–40 cm (cmolc/dm³)", key="sf_ca_20_40")
         c2.text_input("m% 20–40 cm (saturação por Al)", key="sf_m_20_40")
         st.caption("Use vírgula ou ponto nos decimais.")
-        b1, b2 = st.columns(2)
+        b1, b2, b3 = st.columns(3)
         b1.button("Salvar análise", type="primary", on_click=salvar_solo)
         b2.button("Apagar análise", on_click=apagar_solo, disabled=alvo_solo() not in ss.solo)
+        if ss.solo_modo == "talhao":
+            b3.button("Este talhão não tem análise", on_click=talhao_sem_analise)
 
     elif ss.solo_via == "excel":
         st.markdown("1. Baixe a planilha modelo (já vem com os talhões cadastrados).\n"
@@ -408,14 +427,20 @@ with t_solo:
         (st.success if ss.solo_msg[0] == "ok" else st.error)(ss.solo_msg[1])
     st.markdown("**Análises salvas**")
     linhas_solo = []
-    if ss.solo_modo == "fazenda":
+
+    def situacao(d):
+        return "falta" if not d else ("sem análise" if d.get("sem") else "salva")
+
+    if ss.solo_modo == "sem":
+        linhas_solo.append({"Análise": "Fazenda inteira", "Situação": "sem análise", "Origem": "—"})
+    elif ss.solo_modo == "fazenda":
         d = ss.solo.get(solo.FAZENDA)
-        linhas_solo.append({"Análise": "Média da fazenda", "Situação": "salva" if d else "falta",
+        linhas_solo.append({"Análise": "Média da fazenda", "Situação": situacao(d),
                             "Origem": d["origem"] if d else "—"})
     else:
         for i, dt in ss.cad_talhoes.items():
             d = ss.solo.get(i)
-            linhas_solo.append({"Talhão": dt["nome"], "Situação": "salva" if d else "falta",
+            linhas_solo.append({"Talhão": dt["nome"], "Situação": situacao(d),
                                 "Origem": d["origem"] if d else "—"})
     st.dataframe(pd.DataFrame(linhas_solo), hide_index=True)
 
@@ -488,14 +513,16 @@ if not validos:
 
 tal = validos[0]
 chave_solo = solo.FAZENDA if ss.solo_modo == "fazenda" else tal_id
-an_d = ss.solo.get(chave_solo)
+an_d = {"sem": True, "origem": "sem análise"} if ss.solo_modo == "sem" else ss.solo.get(chave_solo)
 if not an_d:
     for aba in (t_chuva, t3, t_rec):
         with aba:
             st.info(f"Falta a análise de solo de {'a fazenda' if chave_solo == solo.FAZENDA else cad['nome']} (aba 3).")
     st.stop()
-an = solo.Analise(**an_d)
-txt_analise = ("média da fazenda" if chave_solo == solo.FAZENDA else "do talhão") + f" ({an.origem})"
+sem_analise = bool(an_d.get("sem"))
+an = solo.Analise(origem="sem análise") if sem_analise else solo.Analise(**an_d)
+txt_analise = "sem análise de solo (P e K por reposição)" if sem_analise else \
+    ("média da fazenda" if chave_solo == solo.FAZENDA else "do talhão") + f" ({an.origem})"
 argila, extrator, p, k_mg, zn = an.argila, an.extrator_p, an.p, an.k, an.zn
 ca_, mg_, hal, ca2, m2 = an.ca, an.mg, an.h_al, an.ca_20_40, an.m_20_40
 epoca, ant, plantio, prod_sc, prod = tal.epoca, tal.antecessora, tal.plantio, tal.prod_sc, tal.prod_t
@@ -550,8 +577,12 @@ with t3:
     epa = c1.number_input("Exportação P₂O₅ (kg/t)", 0.0, 100.0, float(ref["P2O5"]) if ref else 0.0, 0.1,
                           key=K(f"epa_{ant}"), help="Padrão: Embrapa (soja e milho). Para outras, informe.")
     eka = c2.number_input("Exportação K₂O (kg/t)", 0.0, 100.0, float(ref["K2O"]) if ref else 0.0, 0.1, key=K(f"eka_{ant}"))
-    depois = c3.selectbox("Análise de solo feita", [False, True], key=K("depois"),
-                          format_func=lambda x: "Depois da colheita da antecessora" if x else "Antes da antecessora")
+    if sem_analise:
+        depois = False
+        c3.caption("Sem análise de solo: o saldo da antecessora entra como crédito.")
+    else:
+        depois = c3.selectbox("Análise de solo feita", [False, True], key=K("depois"),
+                              format_func=lambda x: "Depois da colheita da antecessora" if x else "Antes da antecessora")
     c1, c2, c3 = st.columns(3)
     apr = c1.number_input("Aproveitamento do saldo (%)", 0, 100, 50, 5, help="Premissa, não é valor oficial.", key=K("apr"))
     s_ant = c2.selectbox("Antecessora recebeu S neste ano?", [False, True], key=K("s_ant"),
@@ -580,7 +611,7 @@ e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=e
             produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
-            analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj,
+            sem_analise=sem_analise, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj,
             exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
 r = recomendar(e)
 linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
@@ -676,7 +707,8 @@ with t_rec:
     outros = [
         ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 5."
          if est else (erro_chuva or "Sem dados de chuva.")),
-        ("Calagem", f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
+        ("Calagem", "Sem análise de solo: não calculada." if r.calcario_t_ha is None else
+         f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
         ("Gesso", "Sem análise de 20–40 cm: não avaliado." if r.gesso_indicado is None else
          "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
          if r.gesso_indicado else "Sem indicação pelos critérios de 20–40 cm."),

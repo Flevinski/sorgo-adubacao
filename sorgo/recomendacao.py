@@ -29,7 +29,7 @@ ESTADOS_SEM_TABELA = {"SP", "PR", "SC", "RS"}
 
 NOMES = {
     "mb": "muito baixo", "b": "baixo", "m": "médio", "bom": "bom", "mbom": "muito bom",
-    "ad": "adequado", "al": "alto", "mal": "muito alto",
+    "ad": "adequado", "al": "alto", "mal": "muito alto", "sem": "sem análise (reposição)",
 }
 
 # CFSEMG via Embrapa Milho e Sorgo, Sistema de Produção 2 (9ª ed., 2015), Tabela 6.
@@ -81,6 +81,7 @@ class Entrada:
     aproveitamento_saldo: float = 0.5  # PREMISSA
     s_aplicado_antecessora: bool = False
     ajuste_n: float = 0
+    sem_analise: bool = False  # sem análise de solo: só reposição de P e K, sem calagem
     # Coeficientes do híbrido (kg/t). Nutriente ausente = padrão Embrapa.
     exportacao: dict = field(default_factory=dict)
     extracao: dict = field(default_factory=dict)
@@ -97,9 +98,9 @@ class Resultado:
     k2o_cobertura: float
     classe_p: str
     classe_k: str
-    calcario_t_ha: float
-    v_atual: float
-    ctc: float
+    calcario_t_ha: float | None  # None = sem análise
+    v_atual: float | None
+    ctc: float | None
     gesso_indicado: bool | None  # None = sem análise de 20–40 cm
     s_kg_ha: float
     zn_kg_ha: str
@@ -231,7 +232,19 @@ def recomendar(e: Entrada) -> Resultado:
                   "Se a análise é de antes dela, o solo hoje deve estar abaixo do laudo.")
 
     # --- fósforo -----------------------------------------------------------
-    if sis == "cerrado":
+    if e.sem_analise:
+        cp = "sem"
+        if sis == "cerrado":  # manutenção = exportação (taxa de desfrute 100%, Embrapa CT 33)
+            p_base = y * exp_sorgo["P2O5"]
+            mem.append(f"P sem análise: reposição da exportação, {y:.1f} t × {exp_sorgo['P2O5']:.1f} kg P₂O₅/t "
+                       f"= {p_base:.0f} kg/ha.")
+        else:  # CFSEMG: reposição de 8–10 kg P2O5 por t de grão
+            p_base = y * 9
+            mem.append(f"P sem análise: reposição, {y:.1f} t × 9 kg P₂O₅/t (faixa 8–10) = {p_base:.0f} kg/ha.")
+        al.append("Sem análise de solo: P e K só repõem o que os grãos exportam. Isso supõe solo já corrigido "
+                  "(teores médios ou acima); em solo pobre a dose fica baixa. Calagem, gesso e micronutrientes "
+                  "não são avaliados. O ideal é fazer a análise.")
+    elif sis == "cerrado":
         cp = classe_p_cerrado(e.argila, e.p, e.extrator_p)
         lin = linha_ctp(e.argila)
         if e.argila < 10 or e.argila > 70:
@@ -263,18 +276,18 @@ def recomendar(e: Entrada) -> Resultado:
     p2o5 = max(0.0, p_base - cred_p)
 
     # --- potássio ------------------------------------------------------------
-    ck = classe_k_mg(e.k_mg_dm3)
-    if ck == "mbom":
+    ck = "sem" if e.sem_analise else classe_k_mg(e.k_mg_dm3)
+    if ck in ("mbom", "sem"):
         c = 4 if y <= 6 else 6 if y >= 8 else 5
         k_base = y * c
-        mem.append(f"K muito bom: reposição {y:.1f} t × {c} kg K₂O/t"
+        mem.append(f"K {'sem análise' if ck == 'sem' else 'muito bom'}: reposição {y:.1f} t × {c} kg K₂O/t"
                    f"{' (5 é interpolado entre 4 e 6)' if c == 5 else ''}.")
     else:
         i = {"m": 1, "bom": 2}.get(ck, 0)
         k_base = TAB_K2O[faixa][i]
         mem.append(f"K classe {NOMES[ck]} (CFSEMG), {e.k_mg_dm3:.0f} mg/dm³: {k_base} kg/ha.")
     k2o = max(0.0, k_base - cred_k)
-    parcelar = k2o > 80 or e.argila < 15
+    parcelar = k2o > 80 or (e.argila is not None and e.argila < 15)
     k_sem = k2o / 2 if parcelar else k2o
     k_cob = k2o / 2 if parcelar else 0.0
     if parcelar:
@@ -292,11 +305,14 @@ def recomendar(e: Entrada) -> Resultado:
                "com plantas de 30–40 cm; ureia incorporada a ~5 cm.")
 
     # --- calagem, gesso, S, Zn -------------------------------------------
-    k_cmol = e.k_mg_dm3 / 391
-    sb = e.ca + e.mg + k_cmol
-    ctc = sb + e.h_al
-    v1 = 100 * sb / ctc if ctc else 0.0
-    nc_cal = max(0.0, ctc * (e.v_desejado - v1) / (e.prnt or 100))
+    if e.sem_analise:
+        ctc = v1 = nc_cal = None
+    else:
+        k_cmol = e.k_mg_dm3 / 391
+        sb = e.ca + e.mg + k_cmol
+        ctc = sb + e.h_al
+        v1 = 100 * sb / ctc if ctc else 0.0
+        nc_cal = max(0.0, ctc * (e.v_desejado - v1) / (e.prnt or 100))
     if e.ca_subsuperficie is None and e.m_subsuperficie is None:
         gesso = None
     else:

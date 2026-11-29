@@ -61,3 +61,15 @@ def test_exportacao_do_hibrido_muda_manutencao_cerrado():
     # manutenção = 5 t x 8 kg/t em vez de 5 x 4,9
     assert r.p2o5 - base.p2o5 == pytest.approx(5 * (8.0 - 2.14 * 2.29))
     assert r.coef_exportacao["N"] == pytest.approx(17.92)  # não informado: padrão
+
+
+def test_sem_analise_reposicao():
+    nada = dict(sem_analise=True, argila=None, p=None, k_mg_dm3=None, ca=None, mg=None, h_al=None, zn=None,
+                ca_subsuperficie=None, m_subsuperficie=None, p2o5_antecessora=0, k2o_antecessora=0)
+    r = recomendar(Entrada(**nada))  # GO -> Cerrado: reposição = exportação
+    assert r.p2o5 == pytest.approx(5 * 2.14 * 2.29) and r.k2o == pytest.approx(5 * 4)
+    assert r.calcario_t_ha is None and r.gesso_indicado is None and r.zn_kg_ha == "sem dado"
+    assert r.classe_p == "sem análise (reposição)" and any("Sem análise" in a for a in r.alertas)
+    r = recomendar(Entrada(uf="MG", produtividade=7, **nada))
+    assert r.p2o5 == pytest.approx(63) and r.k2o == pytest.approx(35)  # 7 x 9; 7 x 5 (interpolado)
+    assert r.n_cobertura == 60  # N não depende da análise: 80 - 20 após soja
