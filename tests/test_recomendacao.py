@@ -1,7 +1,7 @@
 import pytest
 
 from sorgo.recomendacao import (Entrada, classe_k_mg, classe_p_cerrado, classe_p_mg,
-                                produtos, recomendar)
+                                recomendar)
 
 
 def test_exemplo_cerrado_bate_com_a_pagina():
@@ -15,9 +15,6 @@ def test_exemplo_cerrado_bate_com_a_pagina():
     assert r.k2o == pytest.approx(38)
     assert r.n_cobertura == 20  # 40 - 20 após soja
     assert r.calcario_t_ha == pytest.approx(1.157, abs=0.01)
-    linhas, n_sem, _ = produtos(r, "formulado", "08-28-16")
-    assert linhas[0][2] == pytest.approx(r.p2o5 / 0.28)
-    assert n_sem == pytest.approx(linhas[0][2] * 0.08)
 
 
 def test_mg_faixa_alta_sem_credito():
@@ -68,7 +65,7 @@ def test_sem_analise_reposicao():
                 ca_subsuperficie=None, m_subsuperficie=None, p2o5_antecessora=0, k2o_antecessora=0)
     r = recomendar(Entrada(**nada))  # GO -> Cerrado: reposição = exportação
     assert r.p2o5 == pytest.approx(5 * 2.14 * 2.29) and r.k2o == pytest.approx(5 * 4)
-    assert r.calcario_t_ha is None and r.gesso_indicado is None and r.zn_kg_ha == "sem dado"
+    assert r.calcario_t_ha is None and r.gesso_indicado is None and r.micros["Zn"].classe == "sem análise"
     assert r.classe_p == "sem análise (reposição)" and any("Sem análise" in a for a in r.alertas)
     r = recomendar(Entrada(uf="MG", produtividade=7, **nada))
     assert r.p2o5 == pytest.approx(63) and r.k2o == pytest.approx(35)  # 7 x 9; 7 x 5 (interpolado)

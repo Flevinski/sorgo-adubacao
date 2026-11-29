@@ -25,9 +25,10 @@ def _recarregar_modulos_alterados():
 
 
 _recarregar_modulos_alterados()
-from sorgo import agua, ana, antecessora, chuva, coordenadas, hibridos, municipios, ph, solo, talhoes
+from sorgo import (agua, ana, antecessora, chuva, coordenadas, fertilizantes, hibridos, micros, municipios, ph, solo,
+                   talhoes)
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
-                                produtos, recomendar, sistema_para)
+                                recomendar, sistema_para)
 
 st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾", layout="wide")
 
@@ -221,6 +222,71 @@ def ponto_do_talhao(d: dict):
     if gps:
         return gps[0], gps[1], "GPS da fazenda"
     return mun["lat"], mun["lon"], f"sede de {mun_nome}"
+
+
+# ------------------------------------------------------------- fertilizantes
+if "fert" not in ss:
+    ss.fert = fertilizantes.lista_padrao()
+    ss.fert_prox = max(ss.fert) + 1
+    _id = {d["nome"]: i for i, d in ss.fert.items()}
+    ss.sel_lanco = []
+    ss.sel_semeadura = [_id[n] for n in ("Formulado 08-28-16", "Cloreto de potássio", "Sulfato de zinco",
+                                          "Ácido bórico", "Sulfato de cobre", "Sulfato de manganês")]
+    ss.sel_cobertura = [_id["Ureia"], _id["Sulfato de amônio"]]
+    ss.fe_sel = 1
+    ss.fe_msg, ss.fe_confirma = None, False
+
+
+def carregar_fert():
+    d = ss.fert.get(ss.fe_sel, {"nome": "", **{n: 0.0 for n in fertilizantes.NUTRIENTES}})
+    ss.fe_nome = d["nome"]
+    for n in fertilizantes.NUTRIENTES:
+        ss[f"fe_{n}"] = float(d[n])
+    ss.fe_msg, ss.fe_confirma = None, False
+
+
+if "fe_nome" not in ss:
+    carregar_fert()
+
+
+def salvar_fert():
+    nome, prob = ss.fe_nome.strip(), []
+    if not nome:
+        prob.append("informe o nome do produto")
+    elif any(v["nome"].strip().lower() == nome.lower() for k, v in ss.fert.items() if k != ss.fe_sel):
+        prob.append("já existe um produto com esse nome")
+    soma = sum(ss[f"fe_{n}"] for n in fertilizantes.NUTRIENTES)
+    if soma <= 0:
+        prob.append("informe ao menos uma garantia")
+    elif soma > 100:
+        prob.append("a soma das garantias passa de 100%")
+    ss.fe_confirma = False
+    if prob:
+        ss.fe_msg = ("erro", "Produto não salvo: " + "; ".join(prob) + ".")
+        return
+    i = ss.fe_sel
+    if i == NOVO:
+        i, ss.fert_prox = ss.fert_prox, ss.fert_prox + 1
+    ss.fert[i] = {"nome": nome, **{n: float(ss[f"fe_{n}"]) for n in fertilizantes.NUTRIENTES}}
+    ss.fe_sel = i
+    ss.fe_msg = ("ok", f"{nome} salvo.")
+
+
+def novo_fert():
+    ss.fe_sel = NOVO
+    carregar_fert()
+
+
+def apagar_fert():
+    if not ss.fe_confirma:
+        ss.fe_confirma = True
+        return
+    nome = ss.fert.pop(ss.fe_sel)["nome"]
+    for m in fertilizantes.MOMENTOS:
+        ss[f"sel_{m}"] = [i for i in ss[f"sel_{m}"] if i in ss.fert]
+    ss.fe_sel = next(iter(ss.fert), NOVO)
+    carregar_fert()
+    ss.fe_msg = ("ok", f"{nome} apagado.")
 
 
 with t_tal:
@@ -994,26 +1060,46 @@ with t4:
     c1, c2 = st.columns(2)
     v2 = c1.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).", key="v2")
     prnt = c2.number_input("PRNT do calcário (%)", 1.0, 150.0, 85.0, 1.0, key="prnt")
-    st.markdown("**Fertilizantes**")
-    c1, c2 = st.columns(2)
-    modo = c1.radio("Modo", ["formulado", "simples"], format_func={"formulado": "Formulado NPK + complementos", "simples": "Fontes simples"}.get)
-    formulado = c2.text_input("Formulado (N-P₂O₅-K₂O)", "08-28-16")
-    c1, c2, c3 = st.columns(3)
-    fonte_p = c1.selectbox("Fonte de P (simples)", [52, 46, 18], format_func={52: "MAP (11-52)", 46: "Superfosfato triplo (46%)", 18: "Superfosfato simples (18%)"}.get)
-    fonte_n = c2.selectbox("Fonte de N em cobertura", [45, 20], format_func={45: "Ureia (45% N)", 20: "Sulfato de amônio (20% N)"}.get)
-    kcl = c3.number_input("KCl (% K₂O)", 1.0, 100.0, 60.0, 1.0)
-    st.caption("Garantias padrão de mercado; confira a do seu produto.")
+    st.markdown("**Fertilizantes disponíveis**")
+    st.caption("Garantias típicas de mercado, em % do peso; confira o rótulo do seu produto e corrija aqui.")
+    st.selectbox("Produto", [*ss.fert, NOVO], key="fe_sel", on_change=carregar_fert,
+                 format_func=lambda i: ss.fert[i]["nome"] if i in ss.fert else "— novo produto —")
+    st.text_input("Nome do produto", key="fe_nome")
+    cols = st.columns(4)
+    for j, n in enumerate(fertilizantes.NUTRIENTES):
+        cols[j % 4].number_input(f"{fertilizantes.ROTULO[n]} (%)", 0.0, 100.0, step=0.5, format="%.1f", key=f"fe_{n}")
+    b1, b2, b3 = st.columns(3)
+    b1.button("Salvar produto", type="primary", on_click=salvar_fert)
+    b2.button("Novo produto", on_click=novo_fert)
+    b3.button("Confirmar exclusão" if ss.fe_confirma else "Apagar produto", on_click=apagar_fert,
+              disabled=ss.fe_sel == NOVO)
+    if ss.fe_confirma:
+        st.warning(f"Clique em **Confirmar exclusão** para apagar {ss.fert[ss.fe_sel]['nome']}.")
+    if ss.fe_msg:
+        (st.success if ss.fe_msg[0] == "ok" else st.error)(ss.fe_msg[1])
+
+    st.markdown("**Produtos que você vai usar**")
+    st.caption("Escolha os produtos de cada momento; o app calcula a dose de cada um para chegar o mais perto "
+               "possível do total recomendado e avisa quando a diferença passa de ±10%. Valem para todos os talhões.")
+    for m, rot in fertilizantes.MOMENTOS.items():
+        ss[f"sel_{m}"] = [i for i in ss[f"sel_{m}"] if i in ss.fert]
+        st.multiselect(rot, list(ss.fert), key=f"sel_{m}", format_func=lambda i: ss.fert[i]["nome"])
 
 # --------------------------------------------------------------------- cálculos
 e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=extrator, p=p, k_mg_dm3=k_mg,
-            ca=ca_, mg=mg_, h_al=hal, zn=zn, ca_subsuperficie=ca2, m_subsuperficie=m2, v_desejado=v2, prnt=prnt,
+            ca=ca_, mg=mg_, h_al=hal, zn=zn, b=an.b, cu=an.cu, mn=an.mn, ca_subsuperficie=ca2, m_subsuperficie=m2, v_desejado=v2, prnt=prnt,
             produtividade=prod, p_corretivo=p_corr, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
             sem_analise=sem_analise, fator_ph=fator_ph, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
             exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
 r = recomendar(e)
-linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
+alvos = fertilizantes.Alvos(n_plantio=r.n_semeadura, n_cobertura=r.n_cobertura, p2o5=r.p2o5,
+                            k2o_plantio=r.k2o_semeadura, k2o_cobertura=r.k2o_cobertura, s=r.s_kg_ha,
+                            micros={n: d.dose for n, d in r.micros.items()})
+escolha = [(m, ss.fert[i]) for m in fertilizantes.MOMENTOS for i in ss[f"sel_{m}"] if i in ss.fert]
+fech = fertilizantes.fechar(alvos, escolha)
+alertas_prod = fech.alertas
 
 # chuva
 est, est_nasa, fonte_chuva, erro_chuva, avaliadas = None, None, "", "", []
@@ -1105,7 +1191,7 @@ if est and est.mediana > 0:
                       f"{queda:.0f}% abaixo da mediana ({est.mediana:.0f} mm). Para a meta de {prod_sc:.0f} sc/ha, "
                       "confira o ZARC do município para esta data de plantio.")
 
-n_total = n_sem + r.n_cobertura
+n_total = r.n_semeadura + r.n_cobertura
 
 # --------------------------------------------------------------------- saída
 with t_rec:
@@ -1127,21 +1213,42 @@ with t_rec:
                    ", ".join(f"{NUTRI_PH[n]} × {f:g}" for n, f in fator_ph.items()).replace(".", ",") + ".")
     c1, c2, c3 = st.columns(3)
     c1.metric("N total (kg/ha)", f"{n_total:.0f}")
-    c1.caption(f"{n_sem:.0f} na semeadura + {r.n_cobertura:.0f} em cobertura")
+    c1.caption(f"{r.n_semeadura:.0f} no plantio + {r.n_cobertura:.0f} em cobertura")
     c2.metric("P₂O₅ (kg/ha)", f"{r.p2o5:.0f}")
     c2.caption(f"P no solo: {r.classe_p}. Tudo no plantio.")
     c3.metric("K₂O (kg/ha)", f"{r.k2o:.0f}")
     c3.caption(f"K no solo: {r.classe_k}. " + ("Metade no plantio, metade em cobertura." if r.k2o_cobertura else "Tudo no plantio."))
 
-    st.markdown("**Produtos (kg/ha)**")
-    st.dataframe(pd.DataFrame([(a, b, round(c)) for a, b, c in linhas], columns=["Quando", "Produto", "kg/ha"]),
-                 hide_index=True)
+    st.markdown("**Nutrientes recomendados (total da safra)**")
+    tot = [{"Nutriente": "N", "kg/ha": f"{n_total:.0f}", "Como foi definido": "tabela oficial (aba 7 para ajustes)"},
+           {"Nutriente": "P₂O₅", "kg/ha": f"{r.p2o5:.0f}", "Como foi definido": f"P {r.classe_p}"},
+           {"Nutriente": "K₂O", "kg/ha": f"{r.k2o:.0f}", "Como foi definido": f"K {r.classe_k}"},
+           {"Nutriente": "S", "kg/ha": f"{r.s_kg_ha:.0f}", "Como foi definido": "30 kg/ha por ano, menos o da antecessora"}]
+    for n, d in r.micros.items():
+        partes = [f"análise: {d.classe}" + (f" ({d.teor:g} mg/dm³) → {d.dose_solo:.2f}" if d.teor is not None else "")]
+        if d.extracao is not None:
+            partes.append(f"extração do híbrido {d.extracao:.2f}")
+        tot.append({"Nutriente": n, "kg/ha": f"{d.dose:.2f}",
+                    "Como foi definido": "; ".join(partes) + f" → vale a maior ({d.criterio})"})
+    st.dataframe(pd.DataFrame(tot), hide_index=True)
+    fe_txt = f"Fe {an.fe:g} mg/dm³ na análise. " if an.fe is not None and not sem_analise else ""
+    st.caption(fe_txt + "Ferro sem dose: a Embrapa não recomenda Fe no solo (Doc. 80). Micronutrientes: vale a maior "
+               "entre a dose pela análise (Embrapa Cerrados, Doc. 80) e a extração do híbrido × produtividade.")
+
+    st.markdown("**Produtos e doses (kg/ha)**")
+    if fech.doses:
+        st.dataframe(pd.DataFrame([(a_, b_, f"{c_:.1f}") for a_, b_, c_ in fech.doses if c_ >= 0.05],
+                                  columns=["Quando", "Produto", "kg/ha"]), hide_index=True)
+        st.markdown("**Fechamento: recomendado × entregue pelos produtos**")
+        st.dataframe(pd.DataFrame([{**b_, "Recomendado (kg/ha)": f"{b_['Recomendado (kg/ha)']:.2f}",
+                                    "Entregue (kg/ha)": f"{b_['Entregue (kg/ha)']:.2f}",
+                                    "Diferença": "—" if b_["Diferença"] is None else f"{b_['Diferença']:+.0f}%"}
+                                   for b_ in fech.balanco]), hide_index=True)
+        st.caption("Folga aceita: ±10%. Para fechar o que falta, inclua ou troque produtos na aba 8.")
+    else:
+        st.info("Escolha os produtos na aba 8 para o app calcular as doses.")
 
     st.markdown("**Outros pontos**")
-    micros = [(n, v) for n, v in (("B", an.b), ("Cu", an.cu), ("Fe", an.fe), ("Mn", an.mn)) if v is not None]
-    txt_micros = (("Informados: " + "; ".join(f"{n} {v:g}" for n, v in micros).replace(".", ",") + " mg/dm³. ")
-                  if micros else "Não informados. ") + \
-        "O app ainda não interpreta esses teores nem recomenda dose (faltam as fontes técnicas)."
     outros = [
         ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 6."
          if est else (erro_chuva or "Sem dados de chuva.")),
@@ -1154,9 +1261,6 @@ with t_rec:
          "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
          if r.gesso_indicado else "Sem indicação pelos critérios de 20–40 cm."),
         ("Enxofre", f"{r.s_kg_ha:.0f} kg/ha de S por ano" if r.s_kg_ha else "Antecessora já recebeu S: sem dose extra."),
-        ("B, Cu, Fe, Mn", txt_micros),
-        ("Zinco", "Zn não informado na análise." if zn is None else
-         "1 a 2 kg/ha de Zn (Zn < 1 mg/dm³)" if r.zn_kg_ha != "0" else f"Zn {zn:.1f} mg/dm³: sem dose."),
     ]
     st.dataframe(pd.DataFrame(outros, columns=["Item", "Recomendação"]), hide_index=True)
 
@@ -1187,12 +1291,6 @@ with t_rec:
                            "Exportação nos grãos (kg/ha)": round(prod * ex) if ex is not None else "—",
                            "Extração total (kg/ha)": round(prod * et) if et is not None else "—"})
     st.dataframe(pd.DataFrame(linhas_bal), hide_index=True)
-    micros_bal = [{"Micronutriente": k,
-                   "Exportação nos grãos (g/ha)": round(prod * r.coef_exportacao[k]) if k in r.coef_exportacao else "—",
-                   "Extração total (g/ha)": round(prod * r.coef_extracao[k]) if k in r.coef_extracao else "—"}
-                  for k in hibridos.MICROS if k in r.coef_exportacao or k in r.coef_extracao]
-    if micros_bal:
-        st.dataframe(pd.DataFrame(micros_bal), hide_index=True)
     st.caption(f"Coeficientes por tonelada de grão: {origem_coef}. Grande parte do K extraído volta ao solo "
                "pela palhada; a exportação é o que sai da área com os grãos.")
 
@@ -1224,8 +1322,12 @@ with t_rec:
         f"Época no catálogo: {txt_janela}",
         f"Anos de histórico de chuva: {anos}",
         "",
-        f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
-        *[f"{a}: {b} {c:.0f} kg/ha" for a, b, c in linhas],
+        f"Total recomendado (kg/ha): N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} | S {r.s_kg_ha:.0f} | "
+        + " | ".join(f"{n} {d.dose:.2f}" for n, d in r.micros.items()),
+        "Produtos:", *[f"- {a}: {b} {c:.1f} kg/ha" for a, b, c in fech.doses if c >= 0.05],
+        "Recomendado x entregue:",
+        *[f"- {b['Item']}: {b['Recomendado (kg/ha)']:.2f} x {b['Entregue (kg/ha)']:.2f} ({b['Situação']})"
+          for b in fech.balanco],
         *[f"{a}: {b}" for a, b in outros],
         (f"Chuva no ciclo ({len(est.totais)} anos, {fonte_chuva}): mediana {est.mediana:.0f} mm, "
          f"ano seco {est.ano_seco:.0f} mm") if est else "",

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import micros as _micros
+
 # ---------------------------------------------------------------------------
 # Coeficientes do sorgo — Coelho (2023), Embrapa Milho e Sorgo, Com. Téc. 258.
 # Exportação pelos grãos (kg por t de grão). P e K convertidos para óxidos
@@ -65,6 +67,9 @@ class Entrada:
     mg: float = 0.9
     h_al: float = 4.2
     zn: float | None = 1.4
+    b: float | None = None  # mg/dm³, água quente
+    cu: float | None = None  # mg/dm³, Mehlich-1
+    mn: float | None = None
     ca_subsuperficie: float | None = 0.6  # None = sem análise de 20–40 cm
     m_subsuperficie: float | None = 15
     v_desejado: float = 60
@@ -107,7 +112,6 @@ class Resultado:
     ctc: float | None
     gesso_indicado: bool | None  # None = sem análise de 20–40 cm
     s_kg_ha: float
-    zn_kg_ha: str
     credito_p: float
     credito_k: float
     saldo_p: float
@@ -116,6 +120,7 @@ class Resultado:
     alertas: list[str] = field(default_factory=list)
     coef_exportacao: dict = field(default_factory=dict)
     coef_extracao: dict = field(default_factory=dict)
+    micros: dict = field(default_factory=dict)  # nutriente -> micros.DoseMicro
 
     @property
     def n_total(self) -> float:
@@ -345,7 +350,16 @@ def recomendar(e: Entrada) -> Resultado:
     if e.s_antecessora:
         mem.append(f"S: {S_ANUAL:.0f} kg/ha por ano − {e.s_antecessora:g} aplicados na antecessora = {s:.0f} kg/ha "
                    "(premissa: a antecessora é do mesmo ano agrícola).")
-    zn = "sem dado" if e.zn is None else ("1 a 2" if e.zn < 1 else "0")
+    teores = {} if e.sem_analise else {"B": e.b, "Cu": e.cu, "Mn": e.mn, "Zn": e.zn}
+    mic = _micros.recomendar(teores, sis, y, ext_sorgo, exp_sorgo)
+    for d in mic.values():
+        partes = []
+        if d.dose_solo is not None:
+            partes.append(f"análise {d.teor:g} mg/dm³ ({d.classe}) → {d.dose_solo:.2f} kg/ha")
+        if d.extracao is not None:
+            partes.append(f"extração do híbrido {d.extracao:.2f} kg/ha")
+        mem.append(f"{d.nutriente}: " + ("; ".join(partes) or "sem análise e sem coeficiente")
+                   + f". Vale a maior: {d.dose:.2f} kg/ha ({d.criterio}).")
 
     if e.epoca == "safrinha":
         al.append("Safrinha: a produtividade depende das últimas chuvas e do residual da safra de verão.")
@@ -354,58 +368,8 @@ def recomendar(e: Entrada) -> Resultado:
         sistema=sis, n_semeadura=N_SEMEADURA_CALCULO * fn, n_cobertura=n_cob,
         p2o5=p2o5, k2o=k2o, k2o_semeadura=k_sem, k2o_cobertura=k_cob,
         classe_p=NOMES[cp], classe_k=NOMES[ck], calcario_t_ha=nc_cal, v_atual=v1, ctc=ctc,
-        gesso_indicado=gesso, s_kg_ha=s, zn_kg_ha=zn, credito_p=cred_p, credito_k=cred_k,
+        gesso_indicado=gesso, s_kg_ha=s, credito_p=cred_p, credito_k=cred_k,
         saldo_p=saldo_p, saldo_k=saldo_k, memoria=mem, alertas=al,
-        coef_exportacao=exp_sorgo, coef_extracao=ext_sorgo,
+        coef_exportacao=exp_sorgo, coef_extracao=ext_sorgo, micros=mic,
     )
 
-
-def parse_formulado(texto: str) -> tuple[float, float, float] | None:
-    partes = [p for p in texto.replace(",", ".").replace(" ", "-").split("-") if p]
-    try:
-        n, p, k = (float(x) for x in partes[:3])
-    except ValueError:
-        return None
-    if len(partes) < 3 or p <= 0:
-        return None
-    return n, p, k
-
-
-def produtos(r: Resultado, modo: str, formulado: str = "08-28-16", fonte_p: float = 52,
-             fonte_n: float = 45, kcl: float = 60) -> tuple[list[tuple[str, str, float]], float, list[str]]:
-    """Converte nutrientes em produtos. Retorna (linhas, N real na semeadura, alertas)."""
-    linhas: list[tuple[str, str, float]] = []
-    al: list[str] = []
-    nome_n = "Ureia" if fonte_n == 45 else "Sulfato de amônio"
-    n_sem = float(r.n_semeadura)
-    if modo == "formulado":
-        g = parse_formulado(formulado)
-        if not g:
-            al.append("Formulado inválido: use o formato N-P-K, ex. 08-28-16.")
-        else:
-            q = r.p2o5 / (g[1] / 100) if r.p2o5 > 0 else (r.k2o_semeadura / (g[2] / 100) if g[2] else 0)
-            n_sem = q * g[0] / 100
-            k_f = q * g[2] / 100
-            linhas.append(("Semeadura", formulado, q))
-            comp = r.k2o_semeadura - k_f
-            if comp > 1:
-                linhas.append(("Semeadura (complemento K)", "KCl", comp / (kcl / 100)))
-            elif comp < -10:
-                al.append(f"O formulado entrega {k_f:.0f} kg/ha de K₂O, {-comp:.0f} acima do recomendado na semeadura.")
-            if q > 0 and n_sem < 20:
-                al.append(f"O formulado entrega {n_sem:.0f} kg/ha de N na semeadura; a referência é 20–30.")
-    else:
-        nome_p = {52: "MAP", 46: "Superfosfato triplo", 18: "Superfosfato simples"}.get(fonte_p, "Fonte de P")
-        q = r.p2o5 / (fonte_p / 100)
-        linhas.append(("Semeadura", nome_p, q))
-        if fonte_p == 52:
-            n_sem = q * 0.11
-        else:
-            linhas.append(("Semeadura (N)", nome_n, r.n_semeadura / (fonte_n / 100)))
-        if r.k2o_semeadura > 0:
-            linhas.append(("Semeadura", "KCl", r.k2o_semeadura / (kcl / 100)))
-    if r.n_cobertura > 0:
-        linhas.append(("Cobertura (plantas com 30–40 cm)", nome_n, r.n_cobertura / (fonte_n / 100)))
-    if r.k2o_cobertura > 0:
-        linhas.append(("Cobertura, junto com o N", "KCl", r.k2o_cobertura / (kcl / 100)))
-    return linhas, n_sem, al

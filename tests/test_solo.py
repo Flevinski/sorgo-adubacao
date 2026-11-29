@@ -71,7 +71,7 @@ def test_validacao():
 
 def test_recomendacao_sem_subsuperficie_e_sem_zn():
     r = recomendar(Entrada(ca_subsuperficie=None, m_subsuperficie=None, zn=None))
-    assert r.gesso_indicado is None and r.zn_kg_ha == "sem dado"
+    assert r.gesso_indicado is None and r.micros["Zn"].classe == "sem análise"
 
 
 def test_micronutrientes_no_laudo_e_no_excel(tmp_path):

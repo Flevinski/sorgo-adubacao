@@ -19,7 +19,7 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 4. **Cultura antecessora**: histórico por talhão (safra, cultura, produtividade e N, P₂O₅, K₂O e S aplicados), com Salvar, Novo e Apagar. A safra mais recente é a antecessora usada no cálculo.
 5. **Plantio** do talhão escolhido na barra lateral: época, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
 6. **Chuva e demanda hídrica**: pluviômetro da fazenda, pluviômetro por talhão (envio de CSV com Salvar/Remover) ou dados públicos (estação da ANA ou NASA), e 7. **Ajustes** (P corretivo opcional — desligado por padrão —, exportação da antecessora, aproveitamento do saldo, ajuste de N): também do talhão escolhido.
-8. **Fertilizantes e corretivos**: V% desejado, PRNT e fertilizantes, para a fazenda inteira.
+8. **Fertilizantes e corretivos**: V% desejado, PRNT e a lista editável de fertilizantes (garantias de N, P₂O₅, K₂O, S, B, Cu, Mn e Zn), com Salvar/Novo/Apagar. O usuário escolhe os produtos de cada momento (a lanço, semeadura, cobertura); o app calcula a dose de cada um para fechar o total recomendado (mínimos quadrados não negativos sobre o desvio relativo) e avisa quando a diferença passa de ±10%.
 9. **Recomendação** do talhão escolhido.
 
 Os dados ficam só na sessão aberta: ao fechar o app, eles se perdem (salvar e abrir o projeto da fazenda é o próximo passo).
@@ -66,6 +66,7 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 ## Fontes
 
 - **Exportação e extração do sorgo**: Coelho, A. M. *Extração, exportação e ciclagem de nutrientes por híbridos de sorgo granífero*. Embrapa Milho e Sorgo, Comunicado Técnico 258, 2023.
+- **Micronutrientes (B, Cu, Mn, Zn)**: vale a maior dose entre (a) a da análise de solo, pela Embrapa Cerrados, Documentos 80 (Resende, 2003): faixas adequadas de Galrão (1999) no sistema Cerrado e de Alvarez V. et al. (1999) no CFSEMG; abaixo da faixa = dose corretiva (ponto médio de Sousa, 1998: Zn 5, B 1,25, Cu 2,5, Mn 4,5 kg/ha — PREMISSA), dentro = 1/4 dela, acima = zero; e (b) a extração do híbrido × produtividade. Fe sem dose (o Doc. 80 não recomenda Fe no solo).
 - **Sistema MG (CFSEMG)**: Embrapa Milho e Sorgo, *Cultivo do Sorgo*, Sistema de Produção 2, 9ª ed., 2015 — classes de P e K, doses por faixa de produtividade, manutenção, −20 kg/ha de N após soja, Zn, S, critérios de gesso.
 - **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 — classes de P, nível crítico, capacidade tampão e dose corretiva.
 - **Exportação de soja e milho**: Embrapa Cerrados CT 33 (P₂O₅) e Embrapa CT 142 (K₂O).
