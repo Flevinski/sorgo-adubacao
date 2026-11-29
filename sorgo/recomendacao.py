@@ -81,6 +81,9 @@ class Entrada:
     aproveitamento_saldo: float = 0.5  # PREMISSA
     s_aplicado_antecessora: bool = False
     ajuste_n: float = 0
+    # Coeficientes do híbrido (kg/t). Nutriente ausente = padrão Embrapa.
+    exportacao: dict = field(default_factory=dict)
+    extracao: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -106,6 +109,8 @@ class Resultado:
     saldo_k: float
     memoria: list[str] = field(default_factory=list)
     alertas: list[str] = field(default_factory=list)
+    coef_exportacao: dict = field(default_factory=dict)
+    coef_extracao: dict = field(default_factory=dict)
 
     @property
     def n_total(self) -> float:
@@ -184,6 +189,11 @@ def recomendar(e: Entrada) -> Resultado:
     if y <= 0:
         raise ValueError("Informe a produtividade esperada (t/ha).")
     faixa = 0 if y < 6 else 1
+    exp_sorgo = {**EXPORTACAO, **e.exportacao}
+    ext_sorgo = {**EXTRACAO, **e.extracao}
+    if e.exportacao:
+        mem.append("Exportação do híbrido usada: " + ", ".join(f"{k} {v:g} kg/t" for k, v in e.exportacao.items())
+                   + ". Demais nutrientes: padrão Embrapa.")
 
     if e.uf in ESTADOS_SEM_TABELA or e.uf not in ESTADOS_CERRADO | {"MG"}:
         al.append(f"{e.uf} tem tabela oficial própria que não está implementada. "
@@ -232,11 +242,11 @@ def recomendar(e: Entrada) -> Resultado:
         corr = max(0.0, nc - e.p) * ctp if cp in ("mb", "b", "m") else 0.0
         anos = max(1, int(round(e.anos_correcao_p)))
         fm = {"al": 2 / 3, "mal": 0.0}.get(cp, 1.0)
-        man = y * EXPORTACAO["P2O5"]
+        man = y * exp_sorgo["P2O5"]
         p_base = corr / anos + man * fm
         mem.append(f"P classe {NOMES[cp]} (Cerrado). Corretiva = ({nc:.1f} − {e.p:.1f}) × CTP {ctp} = "
                    f"{corr:.0f} kg/ha{f' em {anos} anos' if anos > 1 else ''}. "
-                   f"Manutenção = {y:.1f} t × {EXPORTACAO['P2O5']:.1f} kg/t × {fm:.0%} = {man * fm:.0f}.")
+                   f"Manutenção = {y:.1f} t × {exp_sorgo['P2O5']:.1f} kg/t × {fm:.0%} = {man * fm:.0f}.")
         if cp == "mal":
             al.append("P muito alto: a manutenção pode ser suspensa por um ano ou mais (Embrapa CT 33).")
     else:
@@ -300,6 +310,7 @@ def recomendar(e: Entrada) -> Resultado:
         classe_p=NOMES[cp], classe_k=NOMES[ck], calcario_t_ha=nc_cal, v_atual=v1, ctc=ctc,
         gesso_indicado=gesso, s_kg_ha=s, zn_kg_ha=zn, credito_p=cred_p, credito_k=cred_k,
         saldo_p=saldo_p, saldo_k=saldo_k, memoria=mem, alertas=al,
+        coef_exportacao=exp_sorgo, coef_extracao=ext_sorgo,
     )
 
 

@@ -24,6 +24,21 @@ streamlit run app.py
 2. **Create app** → escolha este repositório, branch `main`, arquivo `app.py`.
 3. **Deploy**. Cada novo commit na `main` atualiza o app.
 
+## Catálogo de híbridos
+
+O arquivo `data/hibridos.xlsx` (aba `hibridos`) alimenta a lista de híbridos do app. Uma linha por material:
+
+| Coluna | Obrigatória | Conteúdo |
+|---|---|---|
+| `hibrido` | sim | Nome comercial |
+| `empresa` | não | Empresa detentora |
+| `ciclo_dias` | sim | Dias da semeadura à maturação fisiológica (define a janela de chuva) |
+| `exp_N`, `exp_P2O5`, `exp_K2O`, `exp_S` | não | Exportação pelos grãos, kg por t de grão |
+| `ext_N`, `ext_P2O5`, `ext_K2O` | não | Extração total, kg por t de grão |
+| `fonte` | não | Origem dos números |
+
+Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes` da planilha repete estas regras. Para atualizar, edite a planilha e envie para o GitHub: o app recarrega sozinho. Híbrido fora do catálogo pode ser informado à mão, com o ciclo.
+
 ## Estrutura
 
 | Arquivo | O que faz |
@@ -32,6 +47,7 @@ streamlit run app.py
 | `sorgo/recomendacao.py` | Tabelas, coeficientes e cálculo (com a fonte de cada número) |
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
+| `sorgo/hibridos.py` + `data/hibridos.xlsx` | Catálogo de híbridos (ciclo e coeficientes) |
 | `sorgo/municipios.py` + `data/municipios.csv` | Coordenadas dos 5.570 municípios |
 | `tests/` | Testes (`python -m pytest`) |
 

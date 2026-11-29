@@ -7,14 +7,15 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import ana, chuva, municipios
-from sorgo.recomendacao import (EXPORTACAO, EXTRACAO, EXPORTACAO_ANTECESSORA, Entrada,
+from sorgo import ana, chuva, hibridos, municipios
+from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
 st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾", layout="wide")
 
 UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
        "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+OUTRO = "__outro__"
 MAX_ESTACOES = 10  # quantas estações próximas testar no modo automático
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 ANTECESSORAS = {"soja": "Soja", "milho": "Milho", "feijao": "Feijão", "algodao": "Algodão",
@@ -30,6 +31,11 @@ def lista_municipios():
 def serie_nasa(lat: float, lon: float, ini: date, fim: date):
     # Cache por coordenada e período: evita repetir a mesma consulta na NASA POWER.
     return chuva.baixar_nasa(lat, lon, ini, fim)
+
+
+@st.cache_data
+def catalogo_hibridos():
+    return hibridos.carregar()
 
 
 @st.cache_data(ttl=30 * 24 * 3600, show_spinner=False)
@@ -73,22 +79,46 @@ with entrada:
 
     with t1:
         c1, c2 = st.columns(2)
-        uf = c1.selectbox("Estado", UFS, index=UFS.index("GO"))
+        produtor = c1.text_input("Nome do produtor")
+        fazenda = c2.text_input("Nome da fazenda")
+        c_mun, c_uf = st.columns(2)
+        uf = c_uf.selectbox("Estado", UFS, index=UFS.index("GO"))  # vem antes: a lista de municípios depende dele
         muns = municipios.por_uf(lista_municipios(), uf)
         nomes = [m["municipio"] for m in muns]
-        mun_nome = c2.selectbox("Município", nomes, index=nomes.index("Rio Verde") if "Rio Verde" in nomes else 0)
+        mun_nome = c_mun.selectbox("Município", nomes, index=nomes.index("Rio Verde") if "Rio Verde" in nomes else 0)
         mun = muns[nomes.index(mun_nome)]
-        c1, c2, c3 = st.columns(3)
+        c1, c2 = st.columns(2)
         epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
         sis_escolha = c2.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
                                    format_func={"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}.get)
         st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_escolha) == "cerrado"
                    else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
-        c1, c2, c3 = st.columns(3)
-        plantio = c1.date_input("Data de plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
-        ciclo = int(c2.number_input("Ciclo até a maturação (dias)", 60, 200, 115,
-                                    help="Depende do híbrido: use o informado pela empresa de sementes."))
-        anos = int(c3.number_input("Anos de histórico", 3, 45, 20))
+        c1, c2 = st.columns(2)
+        plantio = c1.date_input("Data do plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
+        cat_hib, avisos_hib = catalogo_hibridos()
+        por_nome = {h.nome: h for h in cat_hib}
+        hib_sel = c2.selectbox("Híbrido utilizado", [*por_nome, OUTRO],
+                               format_func=lambda n: por_nome[n].rotulo if n in por_nome else
+                               ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
+        hib = por_nome.get(hib_sel)
+        c1, c2 = st.columns(2)
+        if hib:
+            hib_nome = hib.nome
+            ciclo = hib.ciclo_dias
+            c1.text_input("Ciclo (dias, do catálogo)", f"{ciclo}", disabled=True,
+                          help="Da semeadura à maturação fisiológica, conforme data/hibridos.xlsx.")
+        else:
+            hib_nome = c1.text_input("Nome do híbrido")
+            ciclo = int(c1.number_input("Ciclo (dias)", 60, 200, 115,
+                                        help="Híbrido fora do catálogo: informe o ciclo da empresa de sementes."))
+        anos = int(c2.number_input("Anos de histórico", 3, 45, 20))
+        if hib:
+            coef = [f"{k} {v:g}" for k, v in hib.exportacao.items()]
+            st.caption(f"Ciclo de {ciclo} dias. " + (f"Exportação do híbrido (kg/t): {', '.join(coef)}. " if coef else
+                       "Sem coeficientes próprios no catálogo: nutrientes pelo padrão da Embrapa. ")
+                       + (f"Fonte: {hib.fonte}." if hib.fonte else ""))
+        for a in avisos_hib:
+            st.warning(a)
         with st.expander(f"Coordenadas: {mun['lat']:.4f}, {mun['lon']:.4f} (sede do município) — ajustar"):
             ca, cb = st.columns(2)
             lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
@@ -175,7 +205,8 @@ e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=e
             produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
-            analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj)
+            analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj,
+            exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
 r = recomendar(e)
 linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
 
@@ -236,6 +267,9 @@ n_total = n_sem + r.n_cobertura
 # --------------------------------------------------------------------- saída
 with saida:
     st.subheader(f"Recomendação para {prod:.1f} t/ha — {mun_nome}/{uf}")
+    ident = " · ".join(x for x in [produtor, fazenda, hib_nome and f"híbrido {hib_nome}"] if x)
+    if ident:
+        st.caption(ident)
     c1, c2, c3 = st.columns(3)
     c1.metric("N total (kg/ha)", f"{n_total:.0f}")
     c1.caption(f"{n_sem:.0f} na semeadura + {r.n_cobertura:.0f} em cobertura")
@@ -264,8 +298,8 @@ with saida:
     st.markdown("**Balanço do sorgo (kg/ha)**")
     bal = pd.DataFrame({
         "Recomendado": [n_total, r.p2o5, r.k2o],
-        "Exportação nos grãos": [prod * EXPORTACAO["N"], prod * EXPORTACAO["P2O5"], prod * EXPORTACAO["K2O"]],
-        "Extração total": [prod * EXTRACAO["N"], prod * EXTRACAO["P2O5"], prod * EXTRACAO["K2O"]],
+        "Exportação nos grãos": [prod * r.coef_exportacao[k] for k in ("N", "P2O5", "K2O")],
+        "Extração total": [prod * r.coef_extracao[k] for k in ("N", "P2O5", "K2O")],
     }, index=["N", "P₂O₅", "K₂O"]).round(0).astype(int)
     st.dataframe(bal)
     st.caption("O sorgo exporta pouco K nos grãos e devolve boa parte pela palhada (Coelho, 2023).")
@@ -275,7 +309,16 @@ with saida:
             st.markdown(f"- {m}")
 
     relatorio = "\n".join([
-        f"Sorgo granífero — {mun_nome}/{uf} — plantio {plantio:%d/%m/%Y} ({epoca})",
+        "RECOMENDAÇÃO DE ADUBAÇÃO — SORGO GRANÍFERO",
+        f"Produtor: {produtor or '-'}",
+        f"Fazenda: {fazenda or '-'}",
+        f"Município/Estado: {mun_nome}/{uf}",
+        f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
+        f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
+        f"Data do plantio: {plantio:%d/%m/%Y}",
+        f"Híbrido: {hib_nome or '-'} (ciclo {ciclo} dias{', do catálogo' if hib else ', informado'})",
+        f"Anos de histórico de chuva: {anos}",
+        "",
         f"Meta: {prod:.1f} t/ha",
         f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
         *[f"{a}: {b} {c:.0f} kg/ha" for a, b, c in linhas],
@@ -285,7 +328,7 @@ with saida:
         "", "Alertas:", *[f"- {a}" for a in alertas],
         "", "Memória de cálculo:", *[f"- {m}" for m in r.memoria],
     ])
-    st.download_button("Baixar recomendação (.txt)", relatorio, file_name=f"adubacao_sorgo_{mun_nome}.txt")
+    st.download_button("Baixar recomendação (.txt)", relatorio, file_name=f"adubacao_sorgo_{(fazenda or mun_nome).replace(' ', '_')}.txt")
 
 # --------------------------------------------------------------------- chuva
 st.divider()

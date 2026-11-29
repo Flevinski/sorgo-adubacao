@@ -53,3 +53,11 @@ def test_classes_cerrado_e_k():
 def test_produtividade_invalida():
     with pytest.raises(ValueError):
         recomendar(Entrada(produtividade=0))
+
+
+def test_exportacao_do_hibrido_muda_manutencao_cerrado():
+    base = recomendar(Entrada())
+    r = recomendar(Entrada(exportacao={"P2O5": 8.0}))
+    # manutenção = 5 t x 8 kg/t em vez de 5 x 4,9
+    assert r.p2o5 - base.p2o5 == pytest.approx(5 * (8.0 - 2.14 * 2.29))
+    assert r.coef_exportacao["N"] == pytest.approx(17.92)  # não informado: padrão
