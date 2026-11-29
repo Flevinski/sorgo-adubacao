@@ -14,8 +14,8 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 ## Como o app está organizado
 
 1. **Fazenda**: produtor, fazenda, GPS, município e estado.
-2. **Talhões**: tabela com nome, área, época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido (ciclo do catálogo ou informado).
-3. **Chuva**, 4. **Análise de solo** e 5. **Fósforo e antecessora**: do talhão escolhido na barra lateral; cada talhão guarda os próprios valores durante o uso.
+2. **Talhões**: um bloco de campos por talhão (nome, área, época, antecessora, data de plantio estimada, produtividade esperada em sc/ha, sistema de interpretação e híbrido, com o ciclo do catálogo ou informado). Botões para adicionar e remover talhões.
+3. **Chuva**, 4. **Análise de solo** e 5. **Fósforo e antecessora**: do talhão escolhido na barra lateral; cada talhão guarda os próprios valores durante o uso, mesmo se for renomeado.
 6. **Fertilizantes**: valem para a fazenda inteira.
 7. **Recomendação** do talhão escolhido.
 

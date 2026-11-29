@@ -103,44 +103,94 @@ with t_faz:
 
 # --------------------------------------------------------------------- 2. talhões
 cat_hib, avisos_hib = catalogo_hibridos()
+nomes_cat = [h.nome for h in cat_hib]
+SEM_CATALOGO = "__nao_cadastrado__"
+CAMPOS_COPIADOS = ("epoca", "ant", "plantio", "sis", "hib", "hib_nome", "ciclo")
+
+if "tal_ids" not in st.session_state:
+    st.session_state.tal_ids = [1]
+    st.session_state.tal_prox = 2
+    # valores de exemplo do primeiro talhão
+    st.session_state.update({"tal1_nome": "Talhão 1", "tal1_area": 100.0, "tal1_prod": 83.0,
+                             "tal1_plantio": proximo_20_fev(date.today()), "tal1_ciclo": 115})
+
+
+def novo_talhao():
+    ids, novo = st.session_state.tal_ids, st.session_state.tal_prox
+    st.session_state.tal_prox += 1
+    if ids:  # repete época, antecessora, data, sistema e híbrido do último talhão
+        for campo in CAMPOS_COPIADOS:
+            if f"tal{ids[-1]}_{campo}" in st.session_state:
+                st.session_state[f"tal{novo}_{campo}"] = st.session_state[f"tal{ids[-1]}_{campo}"]
+    st.session_state[f"tal{novo}_nome"] = f"Talhão {len(ids) + 1}"
+    ids.append(novo)
+
+
+def remover_talhao(i: int):
+    st.session_state.tal_ids.remove(i)
+
+
+def campos_talhao(i: int, n: int):
+    """Desenha os campos de um talhão (mesmo estilo da aba 1) e devolve o que foi preenchido."""
+    ss = st.session_state
+    ss.setdefault(f"tal{i}_area", 0.0)
+    ss.setdefault(f"tal{i}_prod", 0.0)
+    ss.setdefault(f"tal{i}_plantio", proximo_20_fev(date.today()))
+    ss.setdefault(f"tal{i}_ciclo", 115)
+    with st.container(border=True):
+        st.markdown(f"**Talhão {n}**")
+        c1, c2 = st.columns(2)
+        nome = c1.text_input("Nome do talhão", key=f"tal{i}_nome")
+        area = c2.number_input("Área plantada (ha)", min_value=0.0, step=1.0, format="%.1f", key=f"tal{i}_area")
+        c1, c2 = st.columns(2)
+        epoca = c1.selectbox("Época", list(talhoes.EPOCAS), format_func=talhoes.EPOCAS.get, key=f"tal{i}_epoca")
+        ant = c2.selectbox("Cultura antecessora", list(talhoes.ANTECESSORAS), format_func=talhoes.ANTECESSORAS.get,
+                           key=f"tal{i}_ant")
+        c1, c2 = st.columns(2)
+        plantio = c1.date_input("Data de plantio estimada", format="DD/MM/YYYY", key=f"tal{i}_plantio")
+        prod_sc = c2.number_input("Produtividade esperada (sc/ha)", min_value=0.0, max_value=250.0, step=1.0,
+                                  format="%.0f", key=f"tal{i}_prod", help=f"Saca de {KG_SACA} kg.")
+        c1, c2 = st.columns(2)
+        sis = c1.selectbox("Sistema de interpretação", list(talhoes.SISTEMAS), format_func=talhoes.SISTEMAS.get,
+                           key=f"tal{i}_sis")
+        hib_sel = c2.selectbox("Híbrido utilizado", [*nomes_cat, SEM_CATALOGO], key=f"tal{i}_hib",
+                               format_func=lambda h: h if h != SEM_CATALOGO else
+                               ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
+        c1, c2 = st.columns(2)
+        hib_nome, ciclo = "", None
+        if hib_sel == SEM_CATALOGO:
+            hib_nome = c1.text_input("Nome do híbrido", key=f"tal{i}_hib_nome")
+            ciclo = int(c2.number_input("Ciclo (dias)", min_value=60, max_value=200, step=1, key=f"tal{i}_ciclo",
+                                        help="Híbrido fora do catálogo: ciclo informado pela empresa de sementes."))
+        else:
+            h = next(h for h in cat_hib if h.nome == hib_sel)
+            c1.markdown(f"**Ciclo:** {h.ciclo_dias} dias (do catálogo)")
+        if prod_sc:
+            st.caption(f"{prod_sc:.0f} sc/ha = {prod_sc * KG_SACA / 1000:.2f} t/ha".replace(".", ","))
+        espaco, botao = st.columns([4, 1])
+        botao.button("Remover talhão", key=f"tal{i}_remover", on_click=remover_talhao, args=(i,),
+                     disabled=len(st.session_state.tal_ids) == 1)
+        caixa_erros = st.empty()
+    return talhoes.Campos(i, nome, area, epoca, ant, plantio, prod_sc, sis,
+                          None if hib_sel == SEM_CATALOGO else hib_sel, hib_nome, ciclo), caixa_erros
+
+
 with t_tal:
-    st.markdown("Uma linha por talhão. Use **+** no fim da tabela para incluir e a lixeira para excluir.")
-    if "talhoes_base" not in st.session_state:
-        st.session_state.talhoes_base = talhoes.exemplo(proximo_20_fev(date.today()))
-    nomes_cat = ", ".join(h.nome for h in cat_hib)
-    tabela = st.data_editor(
-        st.session_state.talhoes_base, key="editor_talhoes", num_rows="dynamic", hide_index=True,
-        column_config={
-            talhoes.C_NOME: st.column_config.TextColumn(required=True),
-            talhoes.C_AREA: st.column_config.NumberColumn(min_value=0.0, step=0.1, format="%.1f"),
-            talhoes.C_EPOCA: st.column_config.SelectboxColumn(options=list(talhoes.EPOCAS.values())),
-            talhoes.C_ANT: st.column_config.SelectboxColumn(options=list(talhoes.ANTECESSORAS.values())),
-            talhoes.C_DATA: st.column_config.DateColumn(format="DD/MM/YYYY"),
-            talhoes.C_PROD: st.column_config.NumberColumn(min_value=0.0, step=1.0, format="%.0f",
-                                                          help=f"Saca de {KG_SACA} kg."),
-            talhoes.C_SIS: st.column_config.SelectboxColumn(options=list(talhoes.SISTEMAS.values())),
-            talhoes.C_HIB: st.column_config.TextColumn(
-                help=("Nome igual ao do catálogo puxa o ciclo e os coeficientes: " + nomes_cat) if cat_hib
-                else "Catálogo de híbridos vazio: informe o ciclo na coluna ao lado."),
-            talhoes.C_CICLO: st.column_config.NumberColumn(
-                min_value=60, max_value=200, step=1, format="%d",
-                help="Só para híbrido fora do catálogo (do catálogo, o ciclo vem da planilha)."),
-        })
-    lista_tal, erros_tal = talhoes.validar(tabela, cat_hib)
-    for msg in erros_tal:
-        st.error(msg)
+    preenchidos, caixas = [], {}
+    for n, i in enumerate(list(st.session_state.tal_ids), start=1):
+        cpo, caixa = campos_talhao(i, n)
+        preenchidos.append(cpo)
+        caixas[i] = caixa
+    st.button("+ Adicionar talhão", on_click=novo_talhao)
+    lista_tal, erros_tal = talhoes.validar(preenchidos, cat_hib)
+    for i, probs in erros_tal.items():
+        caixas[i].error("Falta corrigir: " + "; ".join(probs) + ".")
     for msg in avisos_hib:
         st.warning(msg)
     if lista_tal:
         area_tot = sum(t.area_ha for t in lista_tal)
         area_br = f"{area_tot:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        st.caption(f"{len(lista_tal)} talhão(ões) válido(s), {area_br} ha no total.")
-        st.dataframe(pd.DataFrame([{
-            "Talhão": t.nome, "Plantio": f"{t.plantio:%d/%m/%Y}", "Ciclo (dias)": t.ciclo,
-            "Origem do ciclo": "catálogo" if t.hibrido_cadastrado else "informado",
-            "Meta (t/ha)": round(t.prod_t, 2),
-            "Sistema usado": "Cerrado (Embrapa)" if sistema_para(uf, t.sistema) == "cerrado" else "CFSEMG (MG)",
-        } for t in lista_tal]), hide_index=True)
+        st.caption(f"{len(lista_tal)} talhão(ões) completo(s), {area_br} ha no total.")
 
 if not lista_tal:
     for aba in (t_chuva, t2, t3, t4, t_rec):
