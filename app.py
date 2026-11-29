@@ -89,32 +89,34 @@ with entrada:
         mun = muns[nomes.index(mun_nome)]
         c1, c2 = st.columns(2)
         epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
-        sis_escolha = c2.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
+        prod = c2.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
+                               help="Define a faixa da tabela de adubação e a reposição do que os grãos exportam.")
+        c1, c2 = st.columns(2)
+        sis_escolha = c1.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
                                    format_func={"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}.get)
+        plantio = c2.date_input("Data do plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
         st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_escolha) == "cerrado"
                    else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
-        c1, c2 = st.columns(2)
-        plantio = c1.date_input("Data do plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
         cat_hib, avisos_hib = catalogo_hibridos()
         por_nome = {h.nome: h for h in cat_hib}
-        hib_sel = c2.selectbox("Híbrido utilizado", [*por_nome, OUTRO],
+        c1, c2 = st.columns(2)
+        hib_sel = c1.selectbox("Híbrido utilizado", [*por_nome, OUTRO],
                                format_func=lambda n: por_nome[n].rotulo if n in por_nome else
                                ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
         hib = por_nome.get(hib_sel)
-        c1, c2 = st.columns(2)
         if hib:
             hib_nome = hib.nome
             ciclo = hib.ciclo_dias
-            c1.text_input("Ciclo (dias, do catálogo)", f"{ciclo}", disabled=True,
+            c2.text_input("Ciclo (dias, do catálogo)", f"{ciclo}", disabled=True,
                           help="Da semeadura à maturação fisiológica, conforme data/hibridos.xlsx.")
+            c1, c2 = st.columns(2)
+            anos = int(c1.number_input("Anos de histórico", 3, 45, 20))
         else:
-            hib_nome = c1.text_input("Nome do híbrido")
-            ciclo = int(c2.number_input("Ciclo (dias)", 60, 200, 115,
+            hib_nome = c2.text_input("Nome do híbrido")
+            c1, c2 = st.columns(2)
+            ciclo = int(c1.number_input("Ciclo (dias)", 60, 200, 115,
                                         help="Híbrido fora do catálogo: informe o ciclo da empresa de sementes."))
-        c1, c2 = st.columns(2)
-        anos = int(c1.number_input("Anos de histórico", 3, 45, 20))
-        prod = c2.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
-                               help="Define a faixa da tabela de adubação e a reposição do que os grãos exportam.")
+            anos = int(c2.number_input("Anos de histórico", 3, 45, 20))
         if hib:
             coef = [f"{k} {v:g}" for k, v in hib.exportacao.items()]
             st.caption(f"Ciclo de {ciclo} dias. " + (f"Exportação do híbrido (kg/t): {', '.join(coef)}. " if coef else
@@ -319,11 +321,11 @@ with saida:
         f"Fazenda: {fazenda or '-'}",
         f"Município/Estado: {mun_nome}/{uf}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
+        f"Produtividade esperada: {prod:.1f} t/ha",
         f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
         f"Data do plantio: {plantio:%d/%m/%Y}",
         f"Híbrido: {hib_nome or '-'} (ciclo {ciclo} dias{', do catálogo' if hib else ', informado'})",
         f"Anos de histórico de chuva: {anos}",
-        f"Produtividade esperada: {prod:.1f} t/ha",
         "",
         f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
         *[f"{a}: {b} {c:.0f} kg/ha" for a, b, c in linhas],
