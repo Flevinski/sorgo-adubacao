@@ -15,6 +15,7 @@ st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾"
 
 UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
        "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+KG_SACA = 60  # saca padrão de grãos
 OUTRO = "__outro__"
 MAX_ESTACOES = 10  # quantas estações próximas testar no modo automático
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
@@ -89,8 +90,11 @@ with entrada:
         mun = muns[nomes.index(mun_nome)]
         c1, c2 = st.columns(2)
         epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
-        prod = c2.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
-                               help="Define a faixa da tabela de adubação e a reposição do que os grãos exportam.")
+        prod_sc = c2.number_input("Produtividade esperada (sc/ha)", 10.0, 250.0, 83.0, 1.0, format="%.0f",
+                                  help=f"Saca de {KG_SACA} kg. Define a faixa da tabela de adubação e a reposição "
+                                       "do que os grãos exportam.")
+        prod = prod_sc * KG_SACA / 1000  # t/ha, unidade usada nas tabelas
+        c2.caption(f"= {prod:.2f} t/ha".replace(".", ","))
         c1, c2 = st.columns(2)
         sis_escolha = c1.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
                                    format_func={"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}.get)
@@ -266,14 +270,14 @@ alertas = list(r.alertas) + alertas_prod
 if est and est.mediana > 0:
     queda = 100 * (1 - est.ano_seco / est.mediana)
     alertas.insert(0, f"Risco hídrico: em 1 de cada 5 anos a chuva no ciclo fica abaixo de {est.ano_seco:.0f} mm, "
-                      f"{queda:.0f}% abaixo da mediana ({est.mediana:.0f} mm). Para a meta de {prod:.1f} t/ha, "
+                      f"{queda:.0f}% abaixo da mediana ({est.mediana:.0f} mm). Para a meta de {prod_sc:.0f} sc/ha, "
                       "confira o ZARC do município para esta data de plantio.")
 
 n_total = n_sem + r.n_cobertura
 
 # --------------------------------------------------------------------- saída
 with saida:
-    st.subheader(f"Recomendação para {prod:.1f} t/ha — {mun_nome}/{uf}")
+    st.subheader(f"Recomendação para {prod_sc:.0f} sc/ha — {mun_nome}/{uf}")
     ident = " · ".join(x for x in [produtor, fazenda, hib_nome and f"híbrido {hib_nome}"] if x)
     if ident:
         st.caption(ident)
@@ -321,7 +325,7 @@ with saida:
         f"Fazenda: {fazenda or '-'}",
         f"Município/Estado: {mun_nome}/{uf}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
-        f"Produtividade esperada: {prod:.1f} t/ha",
+        f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",
         f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
         f"Data do plantio: {plantio:%d/%m/%Y}",
         f"Híbrido: {hib_nome or '-'} (ciclo {ciclo} dias{', do catálogo' if hib else ', informado'})",

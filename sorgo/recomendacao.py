@@ -199,9 +199,9 @@ def recomendar(e: Entrada) -> Resultado:
         al.append(f"{e.uf} tem tabela oficial própria que não está implementada. "
                   "O resultado usa a CFSEMG só como referência.")
     if y < 4:
-        al.append("A tabela da CFSEMG começa em 4 t/ha; abaixo disso usei a faixa de 4–6 t/ha.")
+        al.append("A tabela da CFSEMG começa em 4 t/ha (67 sc/ha); abaixo disso usei a faixa de 4–6 t/ha (67–100 sc/ha).")
     if y > 8:
-        al.append("A tabela da CFSEMG vai até 8 t/ha; acima disso usei a faixa de 6–8 t/ha. "
+        al.append("A tabela da CFSEMG vai até 8 t/ha (133 sc/ha); acima disso usei a faixa de 6–8 t/ha (100–133 sc/ha). "
                   "Compare com o balanço de exportação.")
 
     # --- saldo e crédito da antecessora -----------------------------------
@@ -257,7 +257,7 @@ def recomendar(e: Entrada) -> Resultado:
         else:
             i = {"m": 1, "bom": 2}.get(cp, 0)
             p_base = TAB_P2O5[faixa][i]
-            mem.append(f"P classe {NOMES[cp]} (CFSEMG), faixa {'6–8' if faixa else '4–6'} t/ha: {p_base} kg/ha.")
+            mem.append(f"P classe {NOMES[cp]} (CFSEMG), faixa {'6–8 t/ha (100–133 sc/ha)' if faixa else '4–6 t/ha (67–100 sc/ha)'}: {p_base} kg/ha.")
             if cp == "mb":
                 al.append("A tabela não tem coluna 'muito baixo'; usei a de 'baixo'. Considere correção.")
     p2o5 = max(0.0, p_base - cred_p)
