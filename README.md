@@ -39,18 +39,13 @@ streamlit run app.py
 
 ## Catálogo de híbridos
 
-O arquivo `data/hibridos.xlsx` (aba `hibridos`) alimenta a lista de híbridos do app. Uma linha por material:
+`data/catalogo_sorgo.xlsx` traz os híbridos da Sementes Oilema (Portfólio Sorgo+ 2027) e é lido pelo app:
 
-| Coluna | Obrigatória | Conteúdo |
-|---|---|---|
-| `hibrido` | sim | Nome comercial |
-| `empresa` | não | Empresa detentora |
-| `ciclo_dias` | sim | Dias da semeadura à maturação fisiológica (define a janela de chuva) |
-| `exp_N`, `exp_P2O5`, `exp_K2O`, `exp_S` | não | Exportação pelos grãos, kg por t de grão |
-| `ext_N`, `ext_P2O5`, `ext_K2O` | não | Extração total, kg por t de grão |
-| `fonte` | não | Origem dos números |
+- **Aba `Hibridos`**: uma linha por híbrido. O app usa o ciclo (colheita mínima, em dias, para a janela de chuva), florescimento, colheita, posicionamento e os coeficientes de **extração e exportação por tonelada de grão** (N, P₂O₅, K₂O, S, Ca e Mg em kg/t; B, Cu, Fe, Mn e Zn em g/t), de ensaio da Sementes Oilema. Coeficiente em branco = padrão da Embrapa (Coelho, 2023).
+- **Aba `Epoca_Populacao_Lista`**: época de plantio × população por híbrido e região geoclimática, lida do gráfico do catálogo (indicativa).
+- **Aba `Notas_Catalogo`**: fonte e observações.
 
-Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes` da planilha repete estas regras. Para atualizar, edite a planilha e envie para o GitHub: o app recarrega sozinho. Híbrido fora do catálogo pode ser informado à mão, com o ciclo.
+Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das colunas e envie para o GitHub.
 
 ## Estrutura
 
@@ -63,7 +58,7 @@ Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes
 | `sorgo/solo.py` | Análise de solo: validação, planilha modelo, leitura de Excel e de PDF |
 | `sorgo/antecessora.py` | Histórico de culturas por talhão |
 | `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |
-| `sorgo/hibridos.py` + `data/hibridos.xlsx` | Catálogo de híbridos (ciclo e coeficientes) |
+| `sorgo/hibridos.py` + `data/catalogo_sorgo.xlsx` | Catálogo de híbridos (ciclo, coeficientes, época e população) |
 | `sorgo/municipios.py` + `data/municipios.csv` | Coordenadas dos 5.570 municípios |
 | `tests/` | Testes (`python -m pytest`) |
 

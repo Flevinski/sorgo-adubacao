@@ -54,6 +54,11 @@ def catalogo_hibridos():
     return hibridos.carregar()
 
 
+@st.cache_data
+def epocas_catalogo():
+    return hibridos.carregar_epocas()
+
+
 @st.cache_data(ttl=30 * 24 * 3600, show_spinner=False)
 def inventario_ana(uf: str):
     return ana.baixar_inventario(uf)
@@ -663,12 +668,48 @@ with t_pl:
                            ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
     c1, c2 = st.columns(2)
     hib_nome_in, ciclo_in = "", None
+    txt_janela, classe_janela = "não avaliada (híbrido fora do catálogo)", None
     if hib_sel == SEM_CATALOGO:
         hib_nome_in = c1.text_input("Nome do híbrido", key=K("hib_nome"))
         ciclo_in = int(c2.number_input("Ciclo (dias)", min_value=60, max_value=200, step=1, key=K("ciclo"),
                                        help="Híbrido fora do catálogo: ciclo informado pela empresa de sementes."))
     else:
-        c1.markdown(f"**Ciclo:** {next(h for h in cat_hib if h.nome == hib_sel).ciclo_dias} dias (do catálogo)")
+        h_sel = next(h for h in cat_hib if h.nome == hib_sel)
+        c1.markdown(f"**Ciclo:** {h_sel.ciclo_dias} dias (colheita mínima no catálogo)  \n"
+                    f"{h_sel.ciclo_txt} · florescimento {h_sel.florescimento} · colheita {h_sel.colheita}")
+        c2.caption(h_sel.posicionamento)
+        # época x população (grade do catálogo)
+        ep = epocas_catalogo()
+        regs_h = hibridos.regioes_do_hibrido(ep, hib_sel) or list(hibridos.REGIOES)
+        sug = hibridos.sugerir_regiao(uf, cad.get("alt"))
+        c1, c2 = st.columns(2)
+        regiao_in = c1.selectbox("Região geoclimática do catálogo", regs_h, key=K(f"regiao_{hib_sel}"),
+                                 index=regs_h.index(sug) if sug in regs_h else None, placeholder="Escolha a região",
+                                 format_func=lambda g: f"{g} — {hibridos.REGIOES.get(g, '')}")
+        if sug is None:
+            c1.caption("Confira a região: pelo estado (e altitude) o app não consegue definir sozinho.")
+        elif sug not in regs_h:
+            c1.caption(f"Pelo estado, a região seria {sug}, mas o catálogo não indica este híbrido para ela.")
+        jan = hibridos.janela(ep, hib_sel, regiao_in, plantio_in) if regiao_in else \
+            hibridos.Janela("região não escolhida", "", hibridos.periodo_do_dia(plantio_in))
+        msg_jan = {"Recomendado": c2.success, "Competitivo": c2.warning, "Não recomendado": c2.error}.get(
+            jan.classificacao, c2.info)
+        if jan.classificacao in ("Recomendado", "Competitivo", "Não recomendado"):
+            msg_jan(f"Plantio em {jan.periodo}: **{jan.classificacao.lower()}** para {hib_sel} nesta região"
+                    + (f". População indicada: {jan.populacao} mil plantas/ha." if jan.populacao else "."))
+        elif jan.classificacao == "fora da grade":
+            msg_jan(f"Plantio em {jan.periodo}: fora da grade de época do catálogo (janeiro a abril). "
+                    "Para plantio de verão, o catálogo indica população ≥ 240 mil plantas/ha.")
+        elif regiao_in is None:
+            msg_jan("Escolha a região geoclimática para ver a época e a população indicadas no catálogo.")
+        else:
+            msg_jan(f"O catálogo não traz época e população de {hib_sel} para a região {regiao_in}.")
+        classe_janela = jan.classificacao
+        txt_janela = ("região geoclimática não escolhida" if regiao_in is None else
+                      f"{jan.periodo}, região {regiao_in}: {jan.classificacao}" +
+                      (f"; população {jan.populacao} mil pl/ha" if jan.populacao else ""))
+        st.caption("Época e população lidas do gráfico do catálogo (cada mês em 4 partes; dias 1–7, 8–15, "
+                   "16–23 e 24 em diante é aproximação do app). Use como indicação.")
     st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_in) == "cerrado"
                else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
     for msg in avisos_hib:
@@ -870,6 +911,8 @@ except ValueError as ex:
     erro_chuva = str(ex)
 
 alertas = list(r.alertas) + alertas_prod
+if classe_janela == "Não recomendado":
+    alertas.insert(0, f"Pelo catálogo, o plantio de {hib_nome} nesta data não é recomendado ({txt_janela}).")
 if not reg_ant:
     alertas.insert(0, "Cultura antecessora não informada (aba 4): sem crédito de P e K e sem redução de N.")
 elif antecessora.chave_safra(reg_ant.safra)[1] < plantio.year - 1:
@@ -946,14 +989,28 @@ with t_rec:
         st.caption(f"{txt_ph}. Estimativa geral (Embrapa, 1980, em Lopes & Guilherme, ANDA 2000), "
                    "útil para mostrar o efeito da acidez; não é medida do talhão.")
 
-    st.markdown("**Balanço do sorgo (kg/ha)**")
-    bal = pd.DataFrame({
-        "Recomendado": [n_total, r.p2o5, r.k2o],
-        "Exportação nos grãos": [prod * r.coef_exportacao[k] for k in ("N", "P2O5", "K2O")],
-        "Extração total": [prod * r.coef_extracao[k] for k in ("N", "P2O5", "K2O")],
-    }, index=["N", "P₂O₅", "K₂O"]).round(0).astype(int)
-    st.dataframe(bal)
-    st.caption("O sorgo exporta pouco K nos grãos e devolve boa parte pela palhada (Coelho, 2023).")
+    st.markdown(f"**Balanço do sorgo para {prod_sc:.0f} sc/ha**")
+    origem_coef = f"híbrido {hib.nome} (catálogo)" if hib and hib.exportacao else "Embrapa (Coelho, 2023)"
+    recom = {"N": n_total, "P2O5": r.p2o5, "K2O": r.k2o, "S": r.s_kg_ha}
+    rot_n = {"N": "N", "P2O5": "P₂O₅", "K2O": "K₂O", "S": "S", "Ca": "Ca", "Mg": "Mg"}
+    linhas_bal = []
+    for k in hibridos.MACROS:
+        ex, et = r.coef_exportacao.get(k), r.coef_extracao.get(k)
+        if ex is None and et is None:
+            continue
+        linhas_bal.append({"Nutriente": rot_n[k],
+                           "Recomendado (kg/ha)": round(recom[k]) if k in recom else "—",
+                           "Exportação nos grãos (kg/ha)": round(prod * ex) if ex is not None else "—",
+                           "Extração total (kg/ha)": round(prod * et) if et is not None else "—"})
+    st.dataframe(pd.DataFrame(linhas_bal), hide_index=True)
+    micros_bal = [{"Micronutriente": k,
+                   "Exportação nos grãos (g/ha)": round(prod * r.coef_exportacao[k]) if k in r.coef_exportacao else "—",
+                   "Extração total (g/ha)": round(prod * r.coef_extracao[k]) if k in r.coef_extracao else "—"}
+                  for k in hibridos.MICROS if k in r.coef_exportacao or k in r.coef_extracao]
+    if micros_bal:
+        st.dataframe(pd.DataFrame(micros_bal), hide_index=True)
+    st.caption(f"Coeficientes por tonelada de grão: {origem_coef}. Grande parte do K extraído volta ao solo "
+               "pela palhada; a exportação é o que sai da área com os grãos.")
 
     with st.expander("Memória de cálculo"):
         for m in r.memoria:
@@ -980,6 +1037,7 @@ with t_rec:
         f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
         f"Data do plantio: {plantio:%d/%m/%Y}",
         f"Híbrido: {hib_nome or '-'} (ciclo {ciclo} dias{', do catálogo' if hib else ', informado'})",
+        f"Época no catálogo: {txt_janela}",
         f"Anos de histórico de chuva: {anos}",
         "",
         f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
