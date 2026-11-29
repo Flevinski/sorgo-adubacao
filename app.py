@@ -206,7 +206,7 @@ with t_tal:
                    "o app está aberto.")
 
 # --------------------------------------------------------------------- 3. análise de solo
-CAMPOS_TXT = ["argila", "p", "ca", "mg", "h_al", "zn", "ca_20_40", "m_20_40"]
+CAMPOS_TXT = ["argila", "p", "ca", "mg", "h_al", "zn", "b", "cu", "fe", "mn", "ca_20_40", "m_20_40"]
 EXEMPLO_SOLO = solo.Analise(argila=45, p=7, k=55, ca=2.8, mg=0.9, h_al=4.2, zn=1.4, ca_20_40=0.6, m_20_40=15,
                             origem="exemplo")
 if "solo" not in ss:
@@ -329,7 +329,17 @@ with t_solo:
         c2.text_input("Mg (cmolc/dm³)", key="sf_mg")
         c1, c2 = st.columns(2)
         c1.text_input("H+Al (cmolc/dm³)", key="sf_h_al")
-        c2.text_input("Zn (mg/dm³, Mehlich-1) — opcional", key="sf_zn")
+        st.markdown("**Micronutrientes** (opcionais, mg/dm³)")
+        c1, c2 = st.columns(2)
+        c1.text_input("Zinco – Zn (mg/dm³)", key="sf_zn")
+        c2.text_input("Boro – B (mg/dm³)", key="sf_b")
+        c1, c2 = st.columns(2)
+        c1.text_input("Cobre – Cu (mg/dm³)", key="sf_cu")
+        c2.text_input("Ferro – Fe (mg/dm³)", key="sf_fe")
+        c1, c2 = st.columns(2)
+        c1.text_input("Manganês – Mn (mg/dm³)", key="sf_mn")
+        c2.caption("Informe o extrator usado pelo laboratório no laudo guardado (Zn, Cu, Fe e Mn costumam vir "
+                   "por Mehlich-1 ou DTPA; B por água quente).")
         st.markdown("**Camada 20–40 cm** (opcional; sem ela o app não avalia o gesso)")
         c1, c2 = st.columns(2)
         c1.text_input("Ca 20–40 cm (cmolc/dm³)", key="sf_ca_20_40")
@@ -659,6 +669,10 @@ with t_rec:
                  hide_index=True)
 
     st.markdown("**Outros pontos**")
+    micros = [(n, v) for n, v in (("B", an.b), ("Cu", an.cu), ("Fe", an.fe), ("Mn", an.mn)) if v is not None]
+    txt_micros = (("Informados: " + "; ".join(f"{n} {v:g}" for n, v in micros).replace(".", ",") + " mg/dm³. ")
+                  if micros else "Não informados. ") + \
+        "O app ainda não interpreta esses teores nem recomenda dose (faltam as fontes técnicas)."
     outros = [
         ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 5."
          if est else (erro_chuva or "Sem dados de chuva.")),
@@ -667,6 +681,7 @@ with t_rec:
          "Resposta provável (Ca < 0,5 ou m% > 25 em 20–40 cm). Dose pela regra oficial do estado."
          if r.gesso_indicado else "Sem indicação pelos critérios de 20–40 cm."),
         ("Enxofre", f"{r.s_kg_ha:.0f} kg/ha de S por ano" if r.s_kg_ha else "Antecessora já recebeu S: sem dose extra."),
+        ("B, Cu, Fe, Mn", txt_micros),
         ("Zinco", "Zn não informado na análise." if zn is None else
          "1 a 2 kg/ha de Zn (Zn < 1 mg/dm³)" if r.zn_kg_ha != "0" else f"Zn {zn:.1f} mg/dm³: sem dose."),
     ]

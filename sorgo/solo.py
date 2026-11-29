@@ -17,7 +17,11 @@ CAMPOS = [
     ("ca", "Ca", "cmolc/dm³", 0, 30, True),
     ("mg", "Mg", "cmolc/dm³", 0, 30, True),
     ("h_al", "H+Al", "cmolc/dm³", 0, 30, True),
-    ("zn", "Zn (Mehlich-1)", "mg/dm³", 0, 100, False),
+    ("zn", "Zinco (Zn)", "mg/dm³", 0, 100, False),
+    ("b", "Boro (B)", "mg/dm³", 0, 20, False),
+    ("cu", "Cobre (Cu)", "mg/dm³", 0, 100, False),
+    ("fe", "Ferro (Fe)", "mg/dm³", 0, 1000, False),
+    ("mn", "Manganês (Mn)", "mg/dm³", 0, 500, False),
     ("ca_20_40", "Ca 20–40 cm", "cmolc/dm³", 0, 30, False),
     ("m_20_40", "m% 20–40 cm", "%", 0, 100, False),
 ]
@@ -35,6 +39,10 @@ class Analise:
     mg: float | None = None
     h_al: float | None = None
     zn: float | None = None
+    b: float | None = None
+    cu: float | None = None
+    fe: float | None = None
+    mn: float | None = None
     ca_20_40: float | None = None
     m_20_40: float | None = None
     origem: str = "digitada"
@@ -71,9 +79,11 @@ def _num(v) -> float | None:
 
 # ------------------------------------------------------------------ Excel
 COLUNAS_EXCEL = ["talhao", "argila_pct", "extrator_p", "p_mg_dm3", "k_mg_dm3", "ca_cmolc_dm3", "mg_cmolc_dm3",
-                 "h_al_cmolc_dm3", "zn_mg_dm3", "ca_20_40_cmolc_dm3", "m_20_40_pct"]
+                 "h_al_cmolc_dm3", "zn_mg_dm3", "b_mg_dm3", "cu_mg_dm3", "fe_mg_dm3", "mn_mg_dm3",
+                 "ca_20_40_cmolc_dm3", "m_20_40_pct"]
 _MAPA_EXCEL = {"argila_pct": "argila", "p_mg_dm3": "p", "k_mg_dm3": "k", "ca_cmolc_dm3": "ca", "mg_cmolc_dm3": "mg",
-               "h_al_cmolc_dm3": "h_al", "zn_mg_dm3": "zn", "ca_20_40_cmolc_dm3": "ca_20_40", "m_20_40_pct": "m_20_40"}
+               "h_al_cmolc_dm3": "h_al", "zn_mg_dm3": "zn",
+               "b_mg_dm3": "b", "cu_mg_dm3": "cu", "fe_mg_dm3": "fe", "mn_mg_dm3": "mn", "ca_20_40_cmolc_dm3": "ca_20_40", "m_20_40_pct": "m_20_40"}
 
 
 def modelo_excel(nomes_talhoes: list[str]) -> bytes:
@@ -86,7 +96,8 @@ def modelo_excel(nomes_talhoes: list[str]) -> bytes:
         "Argila em % (se o laudo vier em g/kg, divida por 10).",
         "K em mg/dm³ (se vier em cmolc/dm³, multiplique por 391).",
         "Ca, Mg e H+Al em cmolc/dm³ (se vier em mmolc/dm³, divida por 10).",
-        "extrator_p: Mehlich-1 ou Resina. Zn e a camada 20–40 cm são opcionais.",
+        "extrator_p: Mehlich-1 ou Resina.",
+        "Micronutrientes (Zn, B, Cu, Fe, Mn) em mg/dm³ e camada 20–40 cm são opcionais.",
         "Use ponto ou vírgula como decimal; não escreva unidades nas células.",
     ]})
     buf = io.BytesIO()
@@ -159,6 +170,10 @@ def ler_texto_laudo(texto: str) -> LeituraPDF:
         ("mg", r"(?:^|\s)(?:mg|magn[ée]sio)(?=\s|$|:|\()"),
         ("h_al", r"h\s*\+\s*al|acidez\s+potencial"),
         ("zn", r"(?:^|\s)(?:zn|zinco)(?=\s|$|:|\()"),
+        ("b", r"(?:^\s*b(?=\s|$|:|\()|\bboro\b)"),
+        ("cu", r"(?:^|\s)(?:cu|cobre)(?=\s|$|:|\()"),
+        ("fe", r"(?:^|\s)(?:fe|ferro)(?=\s|$|:|\()"),
+        ("mn", r"(?:^|\s)(?:mn|mangan[êe]s)(?=\s|$|:|\()"),
     ]
     for linha in texto.splitlines():
         bruta = linha.strip()
