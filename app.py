@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import ana, chuva, hibridos, municipios
+from sorgo import ana, chuva, coordenadas, hibridos, municipios
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -81,12 +81,27 @@ with t1:
     c1, c2 = st.columns(2)
     produtor = c1.text_input("Nome do produtor")
     fazenda = c2.text_input("Nome da fazenda")
+    c1, c2 = st.columns(2)
+    gps_lat_txt = c1.text_input("Latitude da fazenda (GPS)", placeholder="-17.7923 ou 17°47'32\"S")
+    gps_lon_txt = c2.text_input("Longitude da fazenda (GPS)", placeholder="-50.9192 ou 50°55'09\"O")
+    gps, erro_gps = None, ""
+    if gps_lat_txt.strip() or gps_lon_txt.strip():
+        try:
+            gps = (coordenadas.ler(gps_lat_txt, "lat"), coordenadas.ler(gps_lon_txt, "lon"))
+        except ValueError as ex:
+            erro_gps = f"Coordenada GPS inválida ({ex}). Use graus decimais (-17.7923) ou graus/minutos/segundos (17°47'32\"S)."
+            st.error(erro_gps)
+    st.caption("Opcional. Com o GPS, a chuva é buscada para a fazenda; sem ele, para a sede do município.")
     c_mun, c_uf = st.columns(2)
     uf = c_uf.selectbox("Estado", UFS, index=UFS.index("GO"))  # vem antes: a lista de municípios depende dele
     muns = municipios.por_uf(lista_municipios(), uf)
     nomes = [m["municipio"] for m in muns]
     mun_nome = c_mun.selectbox("Município", nomes, index=nomes.index("Rio Verde") if "Rio Verde" in nomes else 0)
     mun = muns[nomes.index(mun_nome)]
+    if gps:
+        dist_sede = ana.distancia_km(gps[0], gps[1], mun["lat"], mun["lon"])
+        if dist_sede > 80:
+            st.warning(f"O ponto GPS está a {dist_sede:.0f} km da sede de {mun_nome}. Confira as coordenadas e o município.")
     c1, c2 = st.columns(2)
     epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
     prod_sc = c2.number_input("Produtividade esperada (sc/ha)", 10.0, 250.0, 83.0, 1.0, format="%.0f",
@@ -130,10 +145,15 @@ with t1:
     st.caption("Próximos passos: chuva (aba 2), análise de solo (3), fósforo e antecessora (4) e fertilizantes (5). "
                "A recomendação sai na aba 6.")
 with t_chuva:
-    with st.expander(f"Coordenadas: {mun['lat']:.4f}, {mun['lon']:.4f} (sede do município) — ajustar"):
-        ca, cb = st.columns(2)
-        lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
-        lon = cb.number_input("Longitude", value=mun["lon"], format="%.4f", key=f"lon_{mun['codigo_ibge']}")
+    if gps:
+        lat, lon = gps
+        st.caption(f"Ponto usado: {lat:.5f}, {lon:.5f} — GPS da fazenda (aba 1).")
+    else:
+        with st.expander(f"Ponto usado: {mun['lat']:.4f}, {mun['lon']:.4f} (sede do município) — ajustar"):
+            ca, cb = st.columns(2)
+            lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
+            lon = cb.number_input("Longitude", value=mun["lon"], format="%.4f", key=f"lon_{mun['codigo_ibge']}")
+            st.caption("Para usar a localização da fazenda, preencha o GPS na aba 1.")
     fonte = st.radio("Fonte da chuva", ["ana", "nasa", "csv"], horizontal=True,
                      format_func={"ana": "Estação da ANA (recomendado)", "nasa": "NASA POWER (satélite)",
                                   "csv": "Meu pluviômetro (CSV)"}.get)
@@ -250,7 +270,7 @@ try:
                              "na janela do ciclo. Escolha outra estação ou use a NASA.")
         e_ok, est = max(validas, key=lambda t: (len(t[1].totais), -t[0].distancia_km))
         fonte_chuva = (f"ANA, estação {e_ok.nome.title()} ({e_ok.codigo}, {e_ok.responsavel}), "
-                       f"a {e_ok.distancia_km:.0f} km da sede")
+                       f"a {e_ok.distancia_km:.0f} km {'da fazenda' if gps else 'da sede'}")
     if fonte in ("ana", "nasa"):
         try:
             with st.spinner("Buscando chuva diária na NASA POWER…"):
@@ -284,6 +304,7 @@ with t_rec:
     nome_sis = "Cerrado (Embrapa)" if r.sistema == "cerrado" else "CFSEMG (MG)"
     id1, id2 = st.columns(2)
     id1.markdown(f"**Produtor:** {produtor or '—'}  \n**Fazenda:** {fazenda or '—'}  \n"
+                 f"**GPS:** {f'{gps[0]:.5f}, {gps[1]:.5f}' if gps else '—'}  \n"
                  f"**Município/Estado:** {mun_nome}/{uf}  \n**Época:** {nome_epoca}")
     id2.markdown(f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
@@ -332,6 +353,7 @@ with t_rec:
         "RECOMENDAÇÃO DE ADUBAÇÃO — SORGO GRANÍFERO",
         f"Produtor: {produtor or '-'}",
         f"Fazenda: {fazenda or '-'}",
+        f"GPS da fazenda: {gps[0]:.5f}, {gps[1]:.5f}" if gps else "GPS da fazenda: -",
         f"Município/Estado: {mun_nome}/{uf}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
         f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",
