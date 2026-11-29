@@ -7,6 +7,24 @@ import pandas as pd
 import requests
 import streamlit as st
 
+
+def _recarregar_modulos_alterados():
+    """Recarrega módulos de sorgo/ cujo arquivo mudou (o servidor às vezes mantém a versão antiga na memória)."""
+    import importlib
+    import os
+    import sys
+    for nome in sorted(n for n in sys.modules if n.startswith("sorgo.")):
+        mod = sys.modules[nome]
+        arq = getattr(mod, "__file__", None)
+        if not arq or not os.path.exists(arq):
+            continue
+        mt = os.path.getmtime(arq)
+        if getattr(mod, "_carregado_em", mt) != mt:
+            mod = importlib.reload(mod)
+        mod._carregado_em = mt
+
+
+_recarregar_modulos_alterados()
 from sorgo import ana, antecessora, chuva, coordenadas, hibridos, municipios, solo, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
