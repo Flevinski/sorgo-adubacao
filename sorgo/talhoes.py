@@ -10,7 +10,8 @@ KG_SACA = 60
 
 EPOCAS = {"safrinha": "2ª safra (safrinha)", "safra": "Safra de verão"}
 ANTECESSORAS = {"soja": "Soja", "milho": "Milho", "feijao": "Feijão", "algodao": "Algodão",
-                "pasto": "Pastagem / braquiária", "pousio": "Pousio", "outra": "Outra"}
+                "pasto": "Pastagem / braquiária", "pousio": "Pousio", "outra": "Outra",
+                "nenhuma": "Não informada"}
 SISTEMAS = {"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}
 
 

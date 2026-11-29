@@ -15,11 +15,12 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 
 1. **Fazenda**: produtor, fazenda, GPS, município e estado.
 2. **Talhões**: cadastro de um talhão por vez (nome, área e GPS opcional), com os botões Salvar, Novo e Apagar. O ponto de cada talhão segue a prioridade: GPS do talhão → GPS da fazenda → sede do município.
-3. **Análise de solo**: média da fazenda (uma para todos os talhões) ou uma por talhão. Entrada digitada, por planilha Excel (modelo para baixar no app) ou por PDF do laboratório (leitura aproximada, que leva os valores ao formulário para conferência).
-4. **Plantio** do talhão escolhido na barra lateral: época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
-5. **Chuva** e 6. **Fósforo e antecessora**: também do talhão escolhido.
-7. **Fertilizantes e corretivos**: V% desejado, PRNT e fertilizantes, para a fazenda inteira.
-8. **Recomendação** do talhão escolhido.
+3. **Análise de solo**: média da fazenda, uma por talhão ou sem análise (só reposição de P e K). Entrada digitada, por planilha Excel ou por PDF do laboratório (leitura aproximada, conferida no formulário).
+4. **Cultura antecessora**: histórico por talhão (safra, cultura, produtividade e N, P₂O₅, K₂O e S aplicados), com Salvar, Novo e Apagar. A safra mais recente é a antecessora usada no cálculo.
+5. **Plantio** do talhão escolhido na barra lateral: época, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido.
+6. **Chuva** e 7. **Ajustes** (P corretivo, exportação da antecessora, aproveitamento do saldo, ajuste de N): também do talhão escolhido.
+8. **Fertilizantes e corretivos**: V% desejado, PRNT e fertilizantes, para a fazenda inteira.
+9. **Recomendação** do talhão escolhido.
 
 Os dados ficam só na sessão aberta: ao fechar o app, eles se perdem (salvar e abrir o projeto da fazenda é o próximo passo).
 
@@ -60,6 +61,7 @@ Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
 | `sorgo/solo.py` | Análise de solo: validação, planilha modelo, leitura de Excel e de PDF |
+| `sorgo/antecessora.py` | Histórico de culturas por talhão |
 | `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |
 | `sorgo/hibridos.py` + `data/hibridos.xlsx` | Catálogo de híbridos (ciclo e coeficientes) |
 | `sorgo/municipios.py` + `data/municipios.csv` | Coordenadas dos 5.570 municípios |

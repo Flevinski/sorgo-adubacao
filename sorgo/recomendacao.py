@@ -40,6 +40,7 @@ N_COBERTURA = [40, 80]
 N_SEMEADURA_FAIXA = (20, 30)
 N_SEMEADURA_CALCULO = 25  # PREMISSA: meio da faixa 20–30
 REDUCAO_N_APOS_SOJA = 20
+S_ANUAL = 30.0  # kg/ha de S por ano (Embrapa Milho e Sorgo)
 
 # Embrapa Cerrados CT 33, Tabela 2: (argila máx %, NC Mehlich-1, CTP Mehlich-1, CTP resina).
 # Nível crítico da resina = 15 mg/dm3 em todas as faixas.
@@ -79,7 +80,7 @@ class Entrada:
     exp_k2o_antecessora: float | None = None
     analise_depois_antecessora: bool = False
     aproveitamento_saldo: float = 0.5  # PREMISSA
-    s_aplicado_antecessora: bool = False
+    s_antecessora: float = 0.0  # kg/ha de S aplicados na antecessora no mesmo ano agrícola
     ajuste_n: float = 0
     sem_analise: bool = False  # sem análise de solo: só reposição de P e K, sem calagem
     # Coeficientes do híbrido (kg/t). Nutriente ausente = padrão Embrapa.
@@ -297,7 +298,7 @@ def recomendar(e: Entrada) -> Resultado:
     n_base = N_COBERTURA[faixa]
     red = REDUCAO_N_APOS_SOJA if e.antecessora == "soja" else 0
     n_cob = max(0.0, n_base - red + e.ajuste_n)
-    if e.antecessora not in ("soja", "pousio"):
+    if e.antecessora not in ("soja", "pousio", "nenhuma"):
         al.append("Não há ajuste oficial de N para esta antecessora (só para soja: −20 kg/ha). "
                   "Use o ajuste manual se tiver base local.")
     mem.append(f"N: semeadura 20–30 kg/ha; cobertura {n_base}{' − 20 após soja' if red else ''}"
@@ -318,7 +319,10 @@ def recomendar(e: Entrada) -> Resultado:
     else:
         gesso = (e.ca_subsuperficie is not None and e.ca_subsuperficie < 0.5) or \
                 (e.m_subsuperficie is not None and e.m_subsuperficie > 25)
-    s = 0.0 if e.s_aplicado_antecessora else 30.0
+    s = max(0.0, S_ANUAL - e.s_antecessora)
+    if e.s_antecessora:
+        mem.append(f"S: {S_ANUAL:.0f} kg/ha por ano − {e.s_antecessora:g} aplicados na antecessora = {s:.0f} kg/ha "
+                   "(premissa: a antecessora é do mesmo ano agrícola).")
     zn = "sem dado" if e.zn is None else ("1 a 2" if e.zn < 1 else "0")
 
     if e.epoca == "safrinha":

@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import ana, chuva, coordenadas, hibridos, municipios, solo, talhoes
+from sorgo import ana, antecessora, chuva, coordenadas, hibridos, municipios, solo, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -70,9 +70,9 @@ st.caption("Uma recomendação por talhão: local, análise de solo, meta de pro
            "histórica. Os valores iniciais são um exemplo. Ferramenta de apoio: a recomendação final é do "
            "engenheiro-agrônomo responsável.")
 
-abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Análise de solo", "4. Plantio", "5. Chuva",
-                "6. Fósforo e antecessora", "7. Fertilizantes e corretivos", "8. Recomendação"])
-t_faz, t_tal, t_solo, t_pl, t_chuva, t3, t4, t_rec = abas
+abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Análise de solo", "4. Cultura antecessora", "5. Plantio",
+                "6. Chuva", "7. Ajustes", "8. Fertilizantes e corretivos", "9. Recomendação"])
+t_faz, t_tal, t_solo, t_ant, t_pl, t_chuva, t3, t4, t_rec = abas
 
 # --------------------------------------------------------------------- 1. fazenda
 with t_faz:
@@ -444,6 +444,138 @@ with t_solo:
                                 "Origem": d["origem"] if d else "—"})
     st.dataframe(pd.DataFrame(linhas_solo), hide_index=True)
 
+# --------------------------------------------------------------------- 4. cultura antecessora (histórico)
+NOVO_REG = 0
+if "hist" not in ss:
+    # exemplo: soja 2026/27 no talhão 1
+    ss.hist = {1: antecessora.Registro(1, 1, "2026/27", "soja", 63.0, "sc", 0.0, 90.0, 80.0, 0.0).como_dict()}
+    ss.hist_prox = 2
+    ss.update(hist_msg=None, hist_confirma=False)
+
+
+def registros() -> list:
+    return [antecessora.Registro(**d) for d in ss.hist.values()]
+
+
+def carregar_reg():
+    d = ss.hist.get(ss.get("hist_sel"))
+    if d is None:
+        ult = antecessora.mais_recente(registros(), ss.get("hist_tal"))
+        d = {"safra": "", "cultura": ult.cultura if ult else "soja", "prod": 0.0, "unidade": "sc",
+             "n": 0.0, "p2o5": 0.0, "k2o": 0.0, "s": 0.0}
+    for c in ("safra", "cultura", "prod", "unidade", "n", "p2o5", "k2o", "s"):
+        ss[f"hf_{c}"] = d[c]
+    ss.hist_msg, ss.hist_confirma = None, False
+
+
+def ao_trocar_talhao_hist():
+    lst = antecessora.do_talhao(registros(), ss.hist_tal)
+    ss.hist_sel = lst[0].id if lst else NOVO_REG
+    carregar_reg()
+
+
+def salvar_reg():
+    i = ss.hist_sel if ss.hist_sel != NOVO_REG else ss.hist_prox
+    r = antecessora.Registro(i, ss.hist_tal, ss.hf_safra.strip(), ss.hf_cultura, ss.hf_prod, ss.hf_unidade,
+                             ss.hf_n, ss.hf_p2o5, ss.hf_k2o, ss.hf_s)
+    prob = antecessora.problemas(r)
+    if any(d["talhao_id"] == r.talhao_id and d["safra"] == r.safra and d["cultura"] == r.cultura and d["id"] != i
+           for d in ss.hist.values()):
+        prob.append("já existe um registro desta cultura nesta safra para o talhão")
+    ss.hist_confirma = False
+    if prob:
+        ss.hist_msg = ("erro", "Registro não salvo: " + "; ".join(prob) + ".")
+        return
+    if ss.hist_sel == NOVO_REG:
+        ss.hist_prox += 1
+    ss.hist[i] = r.como_dict()
+    ss.hist_sel = i
+    ss.hist_msg = ("ok", f"Registro salvo: {antecessora.CULTURAS[r.cultura]} {r.safra}.")
+
+
+def novo_reg():
+    ss.hist_sel = NOVO_REG
+    carregar_reg()
+
+
+def apagar_reg():
+    if not ss.hist_confirma:
+        ss.hist_confirma = True
+        return
+    d = ss.hist.pop(ss.hist_sel)
+    ao_trocar_talhao_hist()
+    ss.hist_msg = ("ok", f"Registro apagado: {antecessora.CULTURAS[d['cultura']]} {d['safra']}.")
+
+
+def tabela_hist(regs, com_talhao=False):
+    linhas = []
+    for n, r in enumerate(regs):
+        linha = {"Safra": r.safra, "Cultura": antecessora.CULTURAS[r.cultura],
+                 "Produtividade": f"{r.prod:g} {antecessora.UNIDADES[r.unidade].split(' ')[0]}",
+                 "N": r.n, "P₂O₅": r.p2o5, "K₂O": r.k2o, "S": r.s}
+        if com_talhao:
+            linha = {"Talhão": ss.cad_talhoes.get(r.talhao_id, {}).get("nome", "?"), **linha}
+        else:
+            linha["Uso"] = "antecessora (usada no cálculo)" if n == 0 else "histórico"
+        linhas.append(linha)
+    return pd.DataFrame(linhas)
+
+
+with t_ant:
+    if not ss.cad_talhoes:
+        st.info("Cadastre os talhões na aba 2.")
+    else:
+        if ss.get("hist_tal") not in ss.cad_talhoes:
+            ss.hist_tal = next(iter(ss.cad_talhoes))
+            ao_trocar_talhao_hist()
+        st.selectbox("Talhão", list(ss.cad_talhoes), key="hist_tal", on_change=ao_trocar_talhao_hist,
+                     format_func=lambda i: ss.cad_talhoes[i]["nome"])
+        regs_t = antecessora.do_talhao(registros(), ss.hist_tal)
+        if ss.get("hist_sel") not in [r.id for r in regs_t] + [NOVO_REG]:
+            ao_trocar_talhao_hist()
+        st.selectbox("Registro", [r.id for r in regs_t] + [NOVO_REG], key="hist_sel", on_change=carregar_reg,
+                     format_func=lambda i: "— novo registro —" if i == NOVO_REG else
+                     f"{ss.hist[i]['safra']} — {antecessora.CULTURAS[ss.hist[i]['cultura']]}")
+        c1, c2 = st.columns(2)
+        c1.text_input("Safra", key="hf_safra", placeholder="ex.: 2026/27")
+        c2.selectbox("Cultura antecessora", list(antecessora.CULTURAS), key="hf_cultura",
+                     format_func=antecessora.CULTURAS.get)
+        c1, c2 = st.columns(2)
+        c1.number_input("Produtividade da antecessora", min_value=0.0, step=1.0, key="hf_prod")
+        c2.selectbox("Unidade", list(antecessora.UNIDADES), key="hf_unidade", format_func=antecessora.UNIDADES.get)
+        st.markdown("**Adubação aplicada na antecessora** (kg/ha, soma de plantio e coberturas)")
+        c1, c2 = st.columns(2)
+        c1.number_input("N aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_n")
+        c2.number_input("P₂O₅ aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_p2o5")
+        c1, c2 = st.columns(2)
+        c1.number_input("K₂O aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_k2o")
+        c2.number_input("S aplicado (kg/ha)", min_value=0.0, step=5.0, key="hf_s")
+        b1, b2, b3 = st.columns(3)
+        b1.button("Salvar registro", type="primary", on_click=salvar_reg)
+        b2.button("Novo registro", on_click=novo_reg)
+        b3.button("Confirmar exclusão" if ss.hist_confirma else "Apagar registro", on_click=apagar_reg,
+                  disabled=ss.hist_sel == NOVO_REG)
+        if ss.hist_confirma:
+            st.warning("Clique em **Confirmar exclusão** para apagar este registro.")
+        if ss.hist_msg:
+            (st.success if ss.hist_msg[0] == "ok" else st.error)(ss.hist_msg[1])
+        st.markdown(f"**Histórico de {ss.cad_talhoes[ss.hist_tal]['nome']}**")
+        if regs_t:
+            st.dataframe(tabela_hist(regs_t), hide_index=True)
+            st.caption("A safra mais recente é a antecessora usada no cálculo (crédito de P e K, redução de N "
+                       "após soja e desconto do S). O N aplicado fica no histórico, mas não entra no cálculo: "
+                       "não há ajuste oficial de N por adubação da antecessora.")
+        else:
+            st.caption("Sem registros. Sem antecessora, não há crédito de P e K nem redução de N.")
+        with st.expander("Histórico de todos os talhões"):
+            todos = sorted(registros(), key=lambda r: (ss.cad_talhoes.get(r.talhao_id, {}).get("nome", ""),
+                                                       [-x for x in antecessora.chave_safra(r.safra)]))
+            todos = [r for r in todos if r.talhao_id in ss.cad_talhoes]
+            if todos:
+                st.dataframe(tabela_hist(todos, com_talhao=True), hide_index=True)
+            else:
+                st.caption("Nenhum registro.")
+
 if not ss.cad_talhoes:
     for aba in (t_pl, t_chuva, t3, t_rec):
         with aba:
@@ -452,7 +584,7 @@ if not ss.cad_talhoes:
 
 tal_id = st.sidebar.selectbox("Talhão em análise", list(ss.cad_talhoes),
                               format_func=lambda i: f"{ss.cad_talhoes[i]['nome']} — {ss.cad_talhoes[i]['area']:g} ha")
-st.sidebar.caption("As abas 4 a 6 e 8 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
+st.sidebar.caption("As abas 5 a 7 e 9 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
                    "enquanto o app está aberto.")
 cad = ss.cad_talhoes[tal_id]
 
@@ -462,7 +594,10 @@ def K(campo: str) -> str:
     return f"{campo}__t{tal_id}"
 
 
-# --------------------------------------------------------------------- 3. plantio
+# --------------------------------------------------------------------- 5. plantio
+reg_ant = antecessora.mais_recente(registros(), tal_id)
+ant = reg_ant.cultura if reg_ant else "nenhuma"
+txt_ant = f"{antecessora.CULTURAS[ant]} {reg_ant.safra}" if reg_ant else "não informada"
 cat_hib, avisos_hib = catalogo_hibridos()
 nomes_cat = [h.nome for h in cat_hib]
 SEM_CATALOGO = "__nao_cadastrado__"
@@ -473,8 +608,7 @@ with t_pl:
     st.markdown(f"**{cad['nome']}** ({cad['area']:g} ha)")
     c1, c2 = st.columns(2)
     epoca = c1.selectbox("Época", list(talhoes.EPOCAS), format_func=talhoes.EPOCAS.get, key=K("epoca"))
-    ant = c2.selectbox("Cultura antecessora", list(talhoes.ANTECESSORAS), format_func=talhoes.ANTECESSORAS.get,
-                       key=K("ant"))
+    c2.markdown(f"**Cultura antecessora:** {txt_ant}  \n(do histórico, aba 4)")
     c1, c2 = st.columns(2)
     plantio_in = c1.date_input("Data de plantio estimada", format="DD/MM/YYYY", key=K("plantio"))
     prod_in = c2.number_input("Produtividade esperada (sc/ha)", min_value=0.0, max_value=250.0, step=1.0,
@@ -508,7 +642,7 @@ with t_pl:
 if not validos:
     for aba in (t_chuva, t3, t_rec):
         with aba:
-            st.info(f"Complete o plantio de {cad['nome']} na aba 4.")
+            st.info(f"Complete o plantio de {cad['nome']} na aba 5.")
     st.stop()
 
 tal = validos[0]
@@ -567,11 +701,14 @@ with t3:
     nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], key=K("nc"),
                           format_func=lambda x: f"{x}% do potencial")
     anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1, key=K("anos_corr")))
-    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 4)")
-    c1, c2, c3 = st.columns(3)
-    ya = c1.number_input("Produtividade da antecessora (t/ha)", 0.0, 20.0, 3.8, 0.1, key=K("ya"))
-    pa = c2.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0, key=K("pa"))
-    ka = c3.number_input("K₂O aplicado (kg/ha)", 0.0, 500.0, 80.0, 5.0, key=K("ka"))
+    st.markdown(f"**Cultura antecessora:** {txt_ant} (histórico na aba 4)")
+    if reg_ant:
+        st.caption(f"Produtividade {reg_ant.prod_t:.2f} t/ha · aplicados: N {reg_ant.n:g}, P₂O₅ {reg_ant.p2o5:g}, "
+                   f"K₂O {reg_ant.k2o:g}, S {reg_ant.s:g} kg/ha")
+    ya = reg_ant.prod_t if reg_ant else 0.0
+    pa = reg_ant.p2o5 if reg_ant else 0.0
+    ka = reg_ant.k2o if reg_ant else 0.0
+    s_ant = reg_ant.s if reg_ant else 0.0
     ref = EXPORTACAO_ANTECESSORA.get(ant)
     c1, c2, c3 = st.columns(3)
     epa = c1.number_input("Exportação P₂O₅ (kg/t)", 0.0, 100.0, float(ref["P2O5"]) if ref else 0.0, 0.1,
@@ -585,8 +722,7 @@ with t3:
                               format_func=lambda x: "Depois da colheita da antecessora" if x else "Antes da antecessora")
     c1, c2, c3 = st.columns(3)
     apr = c1.number_input("Aproveitamento do saldo (%)", 0, 100, 50, 5, help="Premissa, não é valor oficial.", key=K("apr"))
-    s_ant = c2.selectbox("Antecessora recebeu S neste ano?", [False, True], key=K("s_ant"),
-                         format_func=lambda x: "Sim" if x else "Não")
+    c2.caption(f"S da antecessora descontado dos 30 kg/ha do ano: {s_ant:g} kg/ha.")
     n_adj = c3.number_input("Ajuste manual de N (kg/ha, ±)", -100.0, 100.0, 0.0, 5.0, key=K("n_adj"))
 
 with t4:
@@ -611,7 +747,7 @@ e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=e
             produtividade=prod, nc_cerrado_pct=nc_pct, anos_correcao_p=anos_corr, antecessora=ant,
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
-            sem_analise=sem_analise, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_aplicado_antecessora=s_ant, ajuste_n=n_adj,
+            sem_analise=sem_analise, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
             exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
 r = recomendar(e)
 linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl)
@@ -623,7 +759,7 @@ ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
     if fonte == "csv":
         if arq is None:
-            raise ValueError("Envie o CSV do pluviômetro na aba 5.")
+            raise ValueError("Envie o CSV do pluviômetro na aba 6.")
         est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
     elif fonte == "ana" and erro_inv:
@@ -665,6 +801,11 @@ except ValueError as ex:
     erro_chuva = str(ex)
 
 alertas = list(r.alertas) + alertas_prod
+if not reg_ant:
+    alertas.insert(0, "Cultura antecessora não informada (aba 4): sem crédito de P e K e sem redução de N.")
+elif antecessora.chave_safra(reg_ant.safra)[1] < plantio.year - 1:
+    alertas.insert(0, f"A antecessora mais recente registrada é da safra {reg_ant.safra}, distante do plantio em "
+                      f"{plantio:%m/%Y}. Confira se falta registrar a cultura imediatamente anterior (aba 4).")
 if est and est.mediana > 0:
     queda = 100 * (1 - est.ano_seco / est.mediana)
     alertas.insert(0, f"Risco hídrico: em 1 de cada 5 anos a chuva no ciclo fica abaixo de {est.ano_seco:.0f} mm, "
@@ -683,7 +824,7 @@ with t_rec:
                  f"**Ponto:** {lat:.5f}, {lon:.5f} ({origem_ponto})  \n"
                  f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)  \n"
                  f"**Análise de solo:** {txt_analise}")
-    id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {talhoes.ANTECESSORAS[ant]}  \n"
+    id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {txt_ant}  \n"
                  f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
     st.divider()
@@ -705,7 +846,7 @@ with t_rec:
                   if micros else "Não informados. ") + \
         "O app ainda não interpreta esses teores nem recomenda dose (faltam as fontes técnicas)."
     outros = [
-        ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 5."
+        ("Chuva no ciclo", f"Mediana {est.mediana:.0f} mm; ano seco (1 em 5) {est.ano_seco:.0f} mm. Detalhes na aba 6."
          if est else (erro_chuva or "Sem dados de chuva.")),
         ("Calagem", "Sem análise de solo: não calculada." if r.calcario_t_ha is None else
          f"V atual {r.v_atual:.0f}% · CTC {r.ctc:.1f} cmolc/dm³ → {r.calcario_t_ha:.1f} t/ha (PRNT {prnt:.0f}%)"),
@@ -744,7 +885,9 @@ with t_rec:
         f"Talhão: {tal.nome} ({tal.area_ha:g} ha)",
         f"Ponto do talhão: {lat:.5f}, {lon:.5f} ({origem_ponto})",
         f"Análise de solo: {txt_analise}",
-        f"Cultura antecessora: {talhoes.ANTECESSORAS[ant]}",
+        f"Cultura antecessora: {txt_ant}" + (f" — {reg_ant.prod_t:.2f} t/ha; aplicados N {reg_ant.n:g}, "
+                                             f"P2O5 {reg_ant.p2o5:g}, K2O {reg_ant.k2o:g}, S {reg_ant.s:g} kg/ha"
+                                             if reg_ant else ""),
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
         f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",
         f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
