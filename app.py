@@ -75,7 +75,7 @@ st.caption("N, P₂O₅ e K₂O a partir do local, da análise de solo, da meta 
 entrada, saida = st.columns([1.1, 1], gap="large")
 
 with entrada:
-    t1, t2, t3, t4 = st.tabs(["1. Local e chuva", "2. Análise de solo", "3. Meta e antecessora", "4. Fertilizantes"])
+    t1, t2, t3, t4 = st.tabs(["1. Identificação, local e meta", "2. Análise de solo", "3. Fósforo e antecessora", "4. Fertilizantes"])
 
     with t1:
         c1, c2 = st.columns(2)
@@ -112,6 +112,9 @@ with entrada:
             ciclo = int(c1.number_input("Ciclo (dias)", 60, 200, 115,
                                         help="Híbrido fora do catálogo: informe o ciclo da empresa de sementes."))
         anos = int(c2.number_input("Anos de histórico", 3, 45, 20))
+        c1, _ = st.columns(2)
+        prod = c1.number_input("Produtividade esperada (t/ha de grãos)", 0.5, 15.0, 5.0, 0.1,
+                               help="Define a faixa da tabela de adubação e a reposição do que os grãos exportam.")
         if hib:
             coef = [f"{k} {v:g}" for k, v in hib.exportacao.items()]
             st.caption(f"Ciclo de {ciclo} dias. " + (f"Exportação do híbrido (kg/t): {', '.join(coef)}. " if coef else
@@ -167,8 +170,7 @@ with entrada:
         prnt = c4.number_input("PRNT (%)", 1.0, 150.0, 85.0, 1.0)
 
     with t3:
-        c1, c2, c3 = st.columns(3)
-        prod = c1.number_input("Produtividade esperada (t/ha)", 0.5, 15.0, 5.0, 0.1)
+        c2, c3 = st.columns(2)
         nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], format_func=lambda x: f"{x}% do potencial")
         anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1))
         st.markdown("**Cultura antecessora**")
@@ -321,8 +323,8 @@ with saida:
         f"Data do plantio: {plantio:%d/%m/%Y}",
         f"Híbrido: {hib_nome or '-'} (ciclo {ciclo} dias{', do catálogo' if hib else ', informado'})",
         f"Anos de histórico de chuva: {anos}",
+        f"Produtividade esperada: {prod:.1f} t/ha",
         "",
-        f"Meta: {prod:.1f} t/ha",
         f"N {n_total:.0f} | P2O5 {r.p2o5:.0f} | K2O {r.k2o:.0f} kg/ha",
         *[f"{a}: {b} {c:.0f} kg/ha" for a, b, c in linhas],
         *[f"{a}: {b}" for a, b in outros],
