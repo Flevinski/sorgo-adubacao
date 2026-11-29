@@ -70,9 +70,9 @@ st.caption("Uma recomendação por talhão: local, análise de solo, meta de pro
            "histórica. Os valores iniciais são um exemplo. Ferramenta de apoio: a recomendação final é do "
            "engenheiro-agrônomo responsável.")
 
-abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Chuva", "4. Análise de solo", "5. Fósforo e antecessora",
-                "6. Fertilizantes", "7. Recomendação"])
-t_faz, t_tal, t_chuva, t2, t3, t4, t_rec = abas
+abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Plantio", "4. Chuva", "5. Análise de solo",
+                "6. Fósforo e antecessora", "7. Fertilizantes", "8. Recomendação"])
+t_faz, t_tal, t_pl, t_chuva, t2, t3, t4, t_rec = abas
 
 # --------------------------------------------------------------------- 1. fazenda
 with t_faz:
@@ -89,7 +89,7 @@ with t_faz:
         except ValueError as ex:
             erro_gps = f"Coordenada GPS inválida ({ex}). Use graus decimais (-17.7923) ou graus/minutos/segundos (17°47'32\"S)."
             st.error(erro_gps)
-    st.caption("Opcional. Com o GPS, a chuva é buscada para a fazenda; sem ele, para a sede do município.")
+    st.caption("Opcional. Vale para os talhões sem GPS próprio; sem ele, usa-se a sede do município.")
     c_mun, c_uf = st.columns(2)
     uf = c_uf.selectbox("Estado", UFS, index=UFS.index("GO"))  # vem antes: a lista de municípios depende dele
     muns = municipios.por_uf(lista_municipios(), uf)
@@ -101,131 +101,193 @@ with t_faz:
         if dist_sede > 80:
             st.warning(f"O ponto GPS está a {dist_sede:.0f} km da sede de {mun_nome}. Confira as coordenadas e o município.")
 
-# --------------------------------------------------------------------- 2. talhões
-cat_hib, avisos_hib = catalogo_hibridos()
-nomes_cat = [h.nome for h in cat_hib]
-SEM_CATALOGO = "__nao_cadastrado__"
-CAMPOS_COPIADOS = ("epoca", "ant", "plantio", "sis", "hib", "hib_nome", "ciclo")
+# --------------------------------------------------------------------- 2. talhões (cadastro)
+ss = st.session_state
+NOVO = 0  # opção "novo talhão" no seletor
+if "cad_talhoes" not in ss:
+    ss.cad_talhoes = {1: {"nome": "Talhão 1", "area": 100.0, "lat_txt": "", "lon_txt": ""}}  # exemplo
+    ss.cad_prox = 2
+    ss.update(cad_sel=1, cad_nome="Talhão 1", cad_area=100.0, cad_lat="", cad_lon="",
+              cad_msg=None, cad_confirma=False)
 
-if "tal_ids" not in st.session_state:
-    st.session_state.tal_ids = [1]
-    st.session_state.tal_prox = 2
-    # valores de exemplo do primeiro talhão
-    st.session_state.update({"tal1_nome": "Talhão 1", "tal1_area": 100.0, "tal1_prod": 83.0,
-                             "tal1_plantio": proximo_20_fev(date.today()), "tal1_ciclo": 115})
+
+def carregar_form():
+    d = ss.cad_talhoes.get(ss.cad_sel, {"nome": "", "area": 0.0, "lat_txt": "", "lon_txt": ""})
+    ss.update(cad_nome=d["nome"], cad_area=d["area"], cad_lat=d["lat_txt"], cad_lon=d["lon_txt"],
+              cad_msg=None, cad_confirma=False)
+
+
+def salvar_talhao():
+    nome, prob = ss.cad_nome.strip(), []
+    if not nome:
+        prob.append("informe o nome do talhão")
+    elif any(v["nome"].strip().lower() == nome.lower() for k, v in ss.cad_talhoes.items() if k != ss.cad_sel):
+        prob.append("já existe um talhão com esse nome")
+    if not ss.cad_area or ss.cad_area <= 0:
+        prob.append("informe a área do talhão")
+    lat_txt, lon_txt = ss.cad_lat.strip(), ss.cad_lon.strip()
+    if lat_txt or lon_txt:
+        try:
+            coordenadas.ler(lat_txt, "lat")
+            coordenadas.ler(lon_txt, "lon")
+        except ValueError as ex:
+            prob.append(f"GPS inválido ({ex})")
+    ss.cad_confirma = False
+    if prob:
+        ss.cad_msg = ("erro", "Talhão não salvo: " + "; ".join(prob) + ".")
+        return
+    i = ss.cad_sel
+    if i == NOVO:
+        i, ss.cad_prox = ss.cad_prox, ss.cad_prox + 1
+    ss.cad_talhoes[i] = {"nome": nome, "area": float(ss.cad_area), "lat_txt": lat_txt, "lon_txt": lon_txt}
+    ss.cad_sel = i
+    ss.cad_msg = ("ok", f"{nome} salvo.")
 
 
 def novo_talhao():
-    ids, novo = st.session_state.tal_ids, st.session_state.tal_prox
-    st.session_state.tal_prox += 1
-    if ids:  # repete época, antecessora, data, sistema e híbrido do último talhão
-        for campo in CAMPOS_COPIADOS:
-            if f"tal{ids[-1]}_{campo}" in st.session_state:
-                st.session_state[f"tal{novo}_{campo}"] = st.session_state[f"tal{ids[-1]}_{campo}"]
-    st.session_state[f"tal{novo}_nome"] = f"Talhão {len(ids) + 1}"
-    ids.append(novo)
+    ss.cad_sel = NOVO
+    carregar_form()
+    ss.cad_nome = f"Talhão {len(ss.cad_talhoes) + 1}"
 
 
-def remover_talhao(i: int):
-    st.session_state.tal_ids.remove(i)
+def apagar_talhao():
+    if not ss.cad_confirma:
+        ss.cad_confirma = True
+        return
+    nome = ss.cad_talhoes.pop(ss.cad_sel)["nome"]
+    ss.cad_sel = next(iter(ss.cad_talhoes), NOVO)
+    carregar_form()
+    ss.cad_msg = ("ok", f"{nome} apagado.")
 
 
-def campos_talhao(i: int, n: int):
-    """Desenha os campos de um talhão (mesmo estilo da aba 1) e devolve o que foi preenchido."""
-    ss = st.session_state
-    ss.setdefault(f"tal{i}_area", 0.0)
-    ss.setdefault(f"tal{i}_prod", 0.0)
-    ss.setdefault(f"tal{i}_plantio", proximo_20_fev(date.today()))
-    ss.setdefault(f"tal{i}_ciclo", 115)
-    with st.container(border=True):
-        st.markdown(f"**Talhão {n}**")
-        c1, c2 = st.columns(2)
-        nome = c1.text_input("Nome do talhão", key=f"tal{i}_nome")
-        area = c2.number_input("Área plantada (ha)", min_value=0.0, step=1.0, format="%.1f", key=f"tal{i}_area")
-        c1, c2 = st.columns(2)
-        epoca = c1.selectbox("Época", list(talhoes.EPOCAS), format_func=talhoes.EPOCAS.get, key=f"tal{i}_epoca")
-        ant = c2.selectbox("Cultura antecessora", list(talhoes.ANTECESSORAS), format_func=talhoes.ANTECESSORAS.get,
-                           key=f"tal{i}_ant")
-        c1, c2 = st.columns(2)
-        plantio = c1.date_input("Data de plantio estimada", format="DD/MM/YYYY", key=f"tal{i}_plantio")
-        prod_sc = c2.number_input("Produtividade esperada (sc/ha)", min_value=0.0, max_value=250.0, step=1.0,
-                                  format="%.0f", key=f"tal{i}_prod", help=f"Saca de {KG_SACA} kg.")
-        c1, c2 = st.columns(2)
-        sis = c1.selectbox("Sistema de interpretação", list(talhoes.SISTEMAS), format_func=talhoes.SISTEMAS.get,
-                           key=f"tal{i}_sis")
-        hib_sel = c2.selectbox("Híbrido utilizado", [*nomes_cat, SEM_CATALOGO], key=f"tal{i}_hib",
-                               format_func=lambda h: h if h != SEM_CATALOGO else
-                               ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
-        c1, c2 = st.columns(2)
-        hib_nome, ciclo = "", None
-        if hib_sel == SEM_CATALOGO:
-            hib_nome = c1.text_input("Nome do híbrido", key=f"tal{i}_hib_nome")
-            ciclo = int(c2.number_input("Ciclo (dias)", min_value=60, max_value=200, step=1, key=f"tal{i}_ciclo",
-                                        help="Híbrido fora do catálogo: ciclo informado pela empresa de sementes."))
-        else:
-            h = next(h for h in cat_hib if h.nome == hib_sel)
-            c1.markdown(f"**Ciclo:** {h.ciclo_dias} dias (do catálogo)")
-        if prod_sc:
-            st.caption(f"{prod_sc:.0f} sc/ha = {prod_sc * KG_SACA / 1000:.2f} t/ha".replace(".", ","))
-        st.button("Remover este talhão", key=f"tal{i}_remover", on_click=remover_talhao, args=(i,),
-                     disabled=len(st.session_state.tal_ids) == 1)
-        caixa_erros = st.empty()
-    return talhoes.Campos(i, nome, area, epoca, ant, plantio, prod_sc, sis,
-                          None if hib_sel == SEM_CATALOGO else hib_sel, hib_nome, ciclo), caixa_erros
+def ponto_do_talhao(d: dict):
+    """GPS do talhão; senão o da fazenda; senão a sede do município."""
+    if d["lat_txt"]:
+        return coordenadas.ler(d["lat_txt"], "lat"), coordenadas.ler(d["lon_txt"], "lon"), "GPS do talhão"
+    if gps:
+        return gps[0], gps[1], "GPS da fazenda"
+    return mun["lat"], mun["lon"], f"sede de {mun_nome}"
 
 
 with t_tal:
-    preenchidos, caixas = [], {}
-    for n, i in enumerate(list(st.session_state.tal_ids), start=1):
-        cpo, caixa = campos_talhao(i, n)
-        preenchidos.append(cpo)
-        caixas[i] = caixa
-    st.button("+ Adicionar talhão", on_click=novo_talhao)
-    lista_tal, erros_tal = talhoes.validar(preenchidos, cat_hib)
-    for i, probs in erros_tal.items():
-        caixas[i].error("Falta corrigir: " + "; ".join(probs) + ".")
-    for msg in avisos_hib:
-        st.warning(msg)
-    if lista_tal:
-        area_tot = sum(t.area_ha for t in lista_tal)
-        area_br = f"{area_tot:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        st.caption(f"{len(lista_tal)} talhão(ões) completo(s), {area_br} ha no total.")
+    st.selectbox("Talhão", [*ss.cad_talhoes, NOVO], key="cad_sel", on_change=carregar_form,
+                 format_func=lambda i: ss.cad_talhoes[i]["nome"] if i in ss.cad_talhoes else "— novo talhão —")
+    c1, c2 = st.columns(2)
+    c1.text_input("Nome do talhão", key="cad_nome")
+    c2.number_input("Área do talhão (ha)", min_value=0.0, step=1.0, format="%.1f", key="cad_area")
+    c1, c2 = st.columns(2)
+    c1.text_input("Latitude do talhão (GPS)", key="cad_lat", placeholder="-17.7923 ou 17°47'32\"S")
+    c2.text_input("Longitude do talhão (GPS)", key="cad_lon", placeholder="-50.9192 ou 50°55'09\"O")
+    st.caption("GPS opcional. Sem ele, vale o GPS da fazenda (aba 1); sem esse, a sede do município.")
+    b1, b2, b3 = st.columns(3)
+    b1.button("Salvar talhão", type="primary", on_click=salvar_talhao)
+    b2.button("Novo talhão", on_click=novo_talhao)
+    b3.button("Confirmar exclusão" if ss.cad_confirma else "Apagar talhão", on_click=apagar_talhao,
+              disabled=ss.cad_sel == NOVO)
+    if ss.cad_confirma:
+        st.warning(f"Clique em **Confirmar exclusão** para apagar {ss.cad_talhoes[ss.cad_sel]['nome']} "
+                   "e os dados dele.")
+    if ss.cad_msg:
+        (st.success if ss.cad_msg[0] == "ok" else st.error)(ss.cad_msg[1])
+    salvo = ss.cad_talhoes.get(ss.cad_sel)
+    if salvo is None or (salvo["nome"], salvo["area"], salvo["lat_txt"], salvo["lon_txt"]) != \
+            (ss.cad_nome.strip(), ss.cad_area, ss.cad_lat.strip(), ss.cad_lon.strip()):
+        st.caption("Há alterações não salvas neste talhão.")
+    if ss.cad_talhoes:
+        st.markdown("**Talhões salvos**")
+        linhas_cad = []
+        for d in ss.cad_talhoes.values():
+            la, lo, origem = ponto_do_talhao(d)
+            linhas_cad.append({"Talhão": d["nome"], "Área (ha)": d["area"], "Ponto usado": f"{la:.5f}, {lo:.5f}",
+                               "Origem do ponto": origem})
+        st.dataframe(pd.DataFrame(linhas_cad), hide_index=True)
+        area_br = f"{sum(d['area'] for d in ss.cad_talhoes.values()):,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        st.caption(f"{len(ss.cad_talhoes)} talhão(ões), {area_br} ha no total. Os talhões ficam guardados enquanto "
+                   "o app está aberto.")
 
-if not lista_tal:
-    for aba in (t_chuva, t2, t3, t4, t_rec):
+if not ss.cad_talhoes:
+    for aba in (t_pl, t_chuva, t2, t3, t_rec):
         with aba:
-            st.info("Cadastre ao menos um talhão válido na aba 2.")
+            st.info("Cadastre e salve ao menos um talhão na aba 2.")
     st.stop()
 
-tal = st.sidebar.selectbox("Talhão em análise", lista_tal, format_func=lambda t: f"{t.nome} — {t.area_ha:g} ha")
-st.sidebar.caption("As abas 3 a 5 e 7 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
+tal_id = st.sidebar.selectbox("Talhão em análise", list(ss.cad_talhoes),
+                              format_func=lambda i: f"{ss.cad_talhoes[i]['nome']} — {ss.cad_talhoes[i]['area']:g} ha")
+st.sidebar.caption("As abas 3 a 6 e 8 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
                    "enquanto o app está aberto.")
+cad = ss.cad_talhoes[tal_id]
 
 
 def K(campo: str) -> str:
     """Chave do campo para o talhão em análise: cada talhão guarda os próprios valores."""
-    return f"{campo}__{tal.chave}"
+    return f"{campo}__t{tal_id}"
 
 
+# --------------------------------------------------------------------- 3. plantio
+cat_hib, avisos_hib = catalogo_hibridos()
+nomes_cat = [h.nome for h in cat_hib]
+SEM_CATALOGO = "__nao_cadastrado__"
+ss.setdefault(K("plantio"), proximo_20_fev(date.today()))
+ss.setdefault(K("prod"), 83.0 if tal_id == 1 else 0.0)  # 83 sc/ha: exemplo do talhão 1
+ss.setdefault(K("ciclo"), 115)
+with t_pl:
+    st.markdown(f"**{cad['nome']}** ({cad['area']:g} ha)")
+    c1, c2 = st.columns(2)
+    epoca = c1.selectbox("Época", list(talhoes.EPOCAS), format_func=talhoes.EPOCAS.get, key=K("epoca"))
+    ant = c2.selectbox("Cultura antecessora", list(talhoes.ANTECESSORAS), format_func=talhoes.ANTECESSORAS.get,
+                       key=K("ant"))
+    c1, c2 = st.columns(2)
+    plantio_in = c1.date_input("Data de plantio estimada", format="DD/MM/YYYY", key=K("plantio"))
+    prod_in = c2.number_input("Produtividade esperada (sc/ha)", min_value=0.0, max_value=250.0, step=1.0,
+                              format="%.0f", key=K("prod"), help=f"Saca de {KG_SACA} kg.")
+    if prod_in:
+        c2.caption(f"= {prod_in * KG_SACA / 1000:.2f} t/ha".replace(".", ","))
+    c1, c2 = st.columns(2)
+    sis_in = c1.selectbox("Sistema de interpretação", list(talhoes.SISTEMAS), format_func=talhoes.SISTEMAS.get,
+                          key=K("sis"))
+    hib_sel = c2.selectbox("Híbrido utilizado", [*nomes_cat, SEM_CATALOGO], key=K("hib"),
+                           format_func=lambda h: h if h != SEM_CATALOGO else
+                           ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
+    c1, c2 = st.columns(2)
+    hib_nome_in, ciclo_in = "", None
+    if hib_sel == SEM_CATALOGO:
+        hib_nome_in = c1.text_input("Nome do híbrido", key=K("hib_nome"))
+        ciclo_in = int(c2.number_input("Ciclo (dias)", min_value=60, max_value=200, step=1, key=K("ciclo"),
+                                       help="Híbrido fora do catálogo: ciclo informado pela empresa de sementes."))
+    else:
+        c1.markdown(f"**Ciclo:** {next(h for h in cat_hib if h.nome == hib_sel).ciclo_dias} dias (do catálogo)")
+    st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_in) == "cerrado"
+               else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
+    for msg in avisos_hib:
+        st.warning(msg)
+    validos, erros_pl = talhoes.validar(
+        [talhoes.Campos(tal_id, cad["nome"], cad["area"], epoca, ant, plantio_in, prod_in, sis_in,
+                        None if hib_sel == SEM_CATALOGO else hib_sel, hib_nome_in, ciclo_in)], cat_hib)
+    if erros_pl:
+        st.error("Falta completar: " + "; ".join(erros_pl[tal_id]) + ".")
+
+if not validos:
+    for aba in (t_chuva, t2, t3, t_rec):
+        with aba:
+            st.info(f"Complete o plantio de {cad['nome']} na aba 3.")
+    st.stop()
+
+tal = validos[0]
 epoca, ant, plantio, prod_sc, prod = tal.epoca, tal.antecessora, tal.plantio, tal.prod_sc, tal.prod_t
 sis_escolha, hib, hib_nome, ciclo = tal.sistema, tal.hibrido_cadastrado, tal.hibrido, tal.ciclo
+lat, lon, origem_ponto = ponto_do_talhao(cad)
 for aba in (t_chuva, t2, t3, t_rec):
     with aba:
         st.info(f"Talhão: **{tal.nome}** ({tal.area_ha:g} ha) — plantio {plantio:%d/%m/%Y}, "
                 f"{talhoes.EPOCAS[epoca].lower()}, meta {prod_sc:.0f} sc/ha. Troque o talhão na barra lateral.")
 
-# --------------------------------------------------------------------- 3. chuva
+# --------------------------------------------------------------------- 4. chuva
 with t_chuva:
     anos = int(st.number_input("Anos de histórico", 3, 45, 20))
-    if gps:
-        lat, lon = gps
-        st.caption(f"Ponto usado: {lat:.5f}, {lon:.5f} — GPS da fazenda (aba 1).")
-    else:
-        with st.expander(f"Ponto usado: {mun['lat']:.4f}, {mun['lon']:.4f} (sede do município) — ajustar"):
-            ca, cb = st.columns(2)
-            lat = ca.number_input("Latitude", value=mun["lat"], format="%.4f", key=f"lat_{mun['codigo_ibge']}")
-            lon = cb.number_input("Longitude", value=mun["lon"], format="%.4f", key=f"lon_{mun['codigo_ibge']}")
-            st.caption("Para usar a localização da fazenda, preencha o GPS na aba 1.")
+    st.caption(f"Ponto usado: {lat:.5f}, {lon:.5f} — {origem_ponto}.")
+    d_ref = ana.distancia_km(lat, lon, mun["lat"], mun["lon"])
+    if d_ref > 80:
+        st.warning(f"O ponto está a {d_ref:.0f} km da sede de {mun_nome}. Confira as coordenadas e o município.")
     fonte = st.radio("Fonte da chuva", ["ana", "nasa", "csv"], horizontal=True,
                      format_func={"ana": "Estação da ANA (recomendado)", "nasa": "NASA POWER (satélite)",
                                   "csv": "Meu pluviômetro (CSV)"}.get)
@@ -275,7 +337,7 @@ with t3:
     nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], key=K("nc"),
                           format_func=lambda x: f"{x}% do potencial")
     anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1, key=K("anos_corr")))
-    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 2)")
+    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 3)")
     c1, c2, c3 = st.columns(3)
     ya = c1.number_input("Produtividade da antecessora (t/ha)", 0.0, 20.0, 3.8, 0.1, key=K("ya"))
     pa = c2.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0, key=K("pa"))
@@ -322,7 +384,7 @@ ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
     if fonte == "csv":
         if arq is None:
-            raise ValueError("Envie o CSV do pluviômetro na aba 3.")
+            raise ValueError("Envie o CSV do pluviômetro na aba 4.")
         est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
     elif fonte == "ana" and erro_inv:
@@ -345,7 +407,7 @@ try:
                              "na janela do ciclo. Escolha outra estação ou use a NASA.")
         e_ok, est = max(validas, key=lambda t: (len(t[1].totais), -t[0].distancia_km))
         fonte_chuva = (f"ANA, estação {e_ok.nome.title()} ({e_ok.codigo}, {e_ok.responsavel}), "
-                       f"a {e_ok.distancia_km:.0f} km {'da fazenda' if gps else 'da sede'}")
+                       f"a {e_ok.distancia_km:.0f} km do ponto ({origem_ponto})")
     if fonte in ("ana", "nasa"):
         try:
             with st.spinner("Buscando chuva diária na NASA POWER…"):
@@ -379,7 +441,7 @@ with t_rec:
     nome_sis = "Cerrado (Embrapa)" if r.sistema == "cerrado" else "CFSEMG (MG)"
     id1, id2 = st.columns(2)
     id1.markdown(f"**Produtor:** {produtor or '—'}  \n**Fazenda:** {fazenda or '—'}  \n"
-                 f"**GPS:** {f'{gps[0]:.5f}, {gps[1]:.5f}' if gps else '—'}  \n"
+                 f"**Ponto:** {lat:.5f}, {lon:.5f} ({origem_ponto})  \n"
                  f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)")
     id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {talhoes.ANTECESSORAS[ant]}  \n"
                  f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
@@ -432,6 +494,7 @@ with t_rec:
         f"GPS da fazenda: {gps[0]:.5f}, {gps[1]:.5f}" if gps else "GPS da fazenda: -",
         f"Município/Estado: {mun_nome}/{uf}",
         f"Talhão: {tal.nome} ({tal.area_ha:g} ha)",
+        f"Ponto do talhão: {lat:.5f}, {lon:.5f} ({origem_ponto})",
         f"Cultura antecessora: {talhoes.ANTECESSORAS[ant]}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
         f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",

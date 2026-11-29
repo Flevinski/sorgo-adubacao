@@ -14,10 +14,11 @@ Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsá
 ## Como o app está organizado
 
 1. **Fazenda**: produtor, fazenda, GPS, município e estado.
-2. **Talhões**: um bloco de campos por talhão (nome, área, época, antecessora, data de plantio estimada, produtividade esperada em sc/ha, sistema de interpretação e híbrido, com o ciclo do catálogo ou informado). Botões para adicionar e remover talhões.
-3. **Chuva**, 4. **Análise de solo** e 5. **Fósforo e antecessora**: do talhão escolhido na barra lateral; cada talhão guarda os próprios valores durante o uso, mesmo se for renomeado.
-6. **Fertilizantes**: valem para a fazenda inteira.
-7. **Recomendação** do talhão escolhido.
+2. **Talhões**: cadastro de um talhão por vez (nome, área e GPS opcional), com os botões Salvar, Novo e Apagar. O ponto de cada talhão segue a prioridade: GPS do talhão → GPS da fazenda → sede do município.
+3. **Plantio** do talhão escolhido na barra lateral: época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido (ciclo do catálogo ou informado).
+4. **Chuva**, 5. **Análise de solo** e 6. **Fósforo e antecessora**: também do talhão escolhido; cada talhão guarda os próprios valores.
+7. **Fertilizantes**: valem para a fazenda inteira.
+8. **Recomendação** do talhão escolhido.
 
 Os dados ficam só na sessão aberta: ao fechar o app, eles se perdem (salvar e abrir o projeto da fazenda é o próximo passo).
 
