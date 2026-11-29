@@ -810,10 +810,13 @@ with t_chuva:
     d_ref = ana.distancia_km(lat, lon, mun["lat"], mun["lon"])
     if d_ref > 80:
         st.warning(f"O ponto está a {d_ref:.0f} km da sede de {mun_nome}. Confira as coordenadas e o município.")
-    fonte = st.radio("Fonte da chuva", ["ana", "nasa", "csv"], horizontal=True,
+    ss.setdefault("pluv", {})  # {talhão id ou "fazenda": {"arquivo", "serie", "inicio", "fim", "dias"}}
+    fonte = st.radio("Fonte da chuva", ["ana", "nasa", "pluv_talhao", "pluv_fazenda"], horizontal=True,
+                     key=K("fonte_chuva"),
                      format_func={"ana": "Estação da ANA (recomendado)", "nasa": "NASA POWER (satélite)",
-                                  "csv": "Meu pluviômetro (CSV)"}.get)
-    arq, est_escolhida, cand_ana, erro_inv = None, None, [], ""
+                                  "pluv_talhao": "Pluviômetro do talhão",
+                                  "pluv_fazenda": "Pluviômetro da fazenda"}.get)
+    est_escolhida, cand_ana, erro_inv = None, [], ""
     if fonte == "ana":
         try:
             with st.spinner("Buscando estações da ANA próximas…"):
@@ -829,8 +832,46 @@ with t_chuva:
                                          if c == "auto" else rot[c])
         elif not erro_inv:
             erro_inv = "Nenhuma estação pluviométrica da ANA com histórico a até 60 km."
-    elif fonte == "csv":
-        arq = st.file_uploader("CSV com coluna de data e coluna de chuva (mm)", type=["csv", "txt"])
+    else:  # pluviômetro do talhão ou da fazenda
+        chave_pluv = tal_id if fonte == "pluv_talhao" else "fazenda"
+        dono = f"de {cad['nome']}" if fonte == "pluv_talhao" else "da fazenda (vale para todos os talhões)"
+        salvo_pluv = ss.pluv.get(chave_pluv)
+        if salvo_pluv:
+            st.success(f"Pluviômetro {dono}: {salvo_pluv['arquivo']} — {salvo_pluv['dias']} dias de "
+                       f"{salvo_pluv['inicio']:%d/%m/%Y} a {salvo_pluv['fim']:%d/%m/%Y}.")
+        else:
+            st.info(f"Ainda não há pluviômetro {dono}. Envie o arquivo e clique em Salvar.")
+        st.caption("CSV com uma coluna de data e uma de chuva diária (mm). Serve o export do INMET, da NASA "
+                   "POWER ou do seu pluviômetro. Dias sem dado contam como falha.")
+        arq_pluv = st.file_uploader(f"Arquivo do pluviômetro {dono}", type=["csv", "txt"],
+                                    key=f"up_pluv_{chave_pluv}")
+        lido_pluv = None
+        if arq_pluv is not None:
+            lido_pluv = chuva.ler_csv(arq_pluv.getvalue().decode("utf-8", errors="replace"))
+            if lido_pluv:
+                dias = sorted(lido_pluv)
+                st.caption(f"Lido: {len(dias)} dias, de {dias[0]:%d/%m/%Y} a {dias[-1]:%d/%m/%Y}.")
+            else:
+                st.error("Não encontrei datas e chuva no arquivo. Precisa de uma coluna de data e uma de chuva (mm).")
+
+        def salvar_pluv(chave=chave_pluv, arquivo=getattr(arq_pluv, "name", ""), serie=lido_pluv):
+            dias = sorted(serie)
+            ss.pluv[chave] = {"arquivo": arquivo, "serie": serie, "inicio": dias[0], "fim": dias[-1],
+                              "dias": len(dias)}
+
+        def remover_pluv(chave=chave_pluv):
+            ss.pluv.pop(chave, None)
+
+        b1, b2 = st.columns(2)
+        b1.button("Salvar pluviômetro", type="primary", on_click=salvar_pluv, disabled=not lido_pluv)
+        b2.button("Remover pluviômetro salvo", on_click=remover_pluv, disabled=not salvo_pluv)
+    if ss.pluv:
+        with st.expander("Pluviômetros salvos"):
+            st.dataframe(pd.DataFrame([{
+                "Onde": "Fazenda" if k == "fazenda" else ss.cad_talhoes.get(k, {}).get("nome", "?"),
+                "Arquivo": v["arquivo"], "Dias": v["dias"],
+                "Período": f"{v['inicio']:%d/%m/%Y} a {v['fim']:%d/%m/%Y}"} for k, v in ss.pluv.items()]),
+                hide_index=True)
 
 with t3:
     c2, c3 = st.columns(2)
@@ -914,11 +955,13 @@ est, est_nasa, fonte_chuva, erro_chuva, avaliadas = None, None, "", "", []
 fonte_reserva = False
 ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
-    if fonte == "csv":
-        if arq is None:
-            raise ValueError("Envie o CSV do pluviômetro na aba 6.")
-        est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
-        fonte_chuva = f"arquivo {arq.name}"
+    if fonte in ("pluv_talhao", "pluv_fazenda"):
+        pl = ss.pluv.get(tal_id if fonte == "pluv_talhao" else "fazenda")
+        if not pl:
+            raise ValueError("Envie e salve o arquivo do pluviômetro na aba 6.")
+        est = chuva.estatisticas(pl["serie"], plantio, ciclo)
+        fonte_chuva = (f"pluviômetro {'do talhão' if fonte == 'pluv_talhao' else 'da fazenda'} "
+                       f"({pl['arquivo']})")
     elif fonte == "ana" and erro_inv:
         fonte_reserva = True  # ANA fora do ar: cai para a NASA, com aviso
     elif fonte == "ana":
