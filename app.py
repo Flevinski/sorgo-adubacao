@@ -50,13 +50,26 @@ def serie_nasa(lat: float, lon: float, ini: date, fim: date):
 
 
 @st.cache_data
-def catalogo_hibridos():
+def _catalogo(_versao: float):
     return hibridos.carregar()
 
 
 @st.cache_data
-def epocas_catalogo():
+def _epocas(_versao: float):
     return hibridos.carregar_epocas()
+
+
+def _versao_catalogo() -> float:
+    """Data de modificação do catálogo: muda o cache quando a planilha é atualizada."""
+    return hibridos.ARQUIVO.stat().st_mtime if hibridos.ARQUIVO.exists() else 0.0
+
+
+def catalogo_hibridos():
+    return _catalogo(_versao_catalogo())
+
+
+def epocas_catalogo():
+    return _epocas(_versao_catalogo())
 
 
 @st.cache_data(ttl=30 * 24 * 3600, show_spinner=False)
