@@ -55,6 +55,7 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 | `sorgo/recomendacao.py` | Tabelas, coeficientes e cálculo (com a fonte de cada número) |
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
+| `sorgo/agua.py` | Demanda hídrica por DAE: estádios por híbrido, Kc (FAO-56) e ETo Penman-Monteith (NASA POWER ou CSV) — ainda não ligado à interface |
 | `sorgo/solo.py` | Análise de solo: validação, planilha modelo, leitura de Excel e de PDF |
 | `sorgo/antecessora.py` | Histórico de culturas por talhão |
 | `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |
@@ -70,6 +71,7 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 - **Exportação de soja e milho**: Embrapa Cerrados CT 33 (P₂O₅) e Embrapa CT 142 (K₂O).
 - **Chuva (principal)**: estações da Rede Hidrometeorológica Nacional, serviço público HidroWeb da ANA (`telemetriaws1.ana.gov.br`). Vale o dado consistido quando existe; o recente é bruto.
 - **Chuva (comparação e reserva)**: NASA POWER, parâmetro `PRECTOTCORR` (precipitação diária corrigida, desde 1981). Demanda hídrica de referência de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
+- **Demanda hídrica (`sorgo/agua.py`)**: ETc = Kc × ETo (Allen et al., FAO-56, 1998); ETo Penman-Monteith calculada com Tmax, Tmin, UR, vento a 2 m e radiação da NASA POWER, ou lida de CSV (ex.: BR-DWGD/DataClimaBR, Xavier et al., 2022). Kc do sorgo granífero: FAO Land & Water (0,4 inicial; 1,0–1,15 intermediária; 0,55 final). Estádios: K-State MF3234 (Ciampitti, 2015), C687 (1998) e MF2174 (Rogers & Sothers, 1996), com o florescimento e a emissão da panícula do catálogo.
 - **Municípios**: [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) (licença MIT).
 
 - **pH e aproveitamento dos nutrientes**: Quadro 1 de Lopes & Guilherme, *Uso eficiente de fertilizantes e corretivos agrícolas*, Boletim Técnico 4, ANDA, 3ª ed., 2000, citando EMBRAPA (1980). pH em CaCl₂ convertido para água somando 0,6 (diferença média relatada em Ciência Rural, 1996, e PAB 25(4), 1990) — conversão aproximada.
@@ -80,5 +82,6 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 - K no modo Cerrado usa as classes da CFSEMG.
 - Correção da dose pelo pH: opcional, por nutriente, com fator escolhido pelo usuário (proposta = 100 ÷ % de assimilação; interpolação linear entre os pontos da tabela). A tabela é uma estimativa geral; corrigir a acidez com calagem costuma ser mais eficiente do que aumentar a dose.
 - Não implementado: tabelas oficiais de SP (Boletim 100), PR, RS/SC e demais estados (o app usa a CFSEMG como referência e avisa); dose de gesso; boro; ajuste de N para antecessoras que não sejam soja.
+- Demanda hídrica é estimativa: os estádios 1–3 vêm do Kansas em escala proporcional ao florescimento do híbrido; estádio 4 = emissão da panícula − 5 dias (hipótese); grão leitoso no meio entre espigamento e grão pastoso (hipótese); semeadura → emergência = 5 dias (sem fonte, ajustar); encaixe das fases FAO do Kc nos estádios é hipótese. Supõe que o florescimento do catálogo conta da emergência. Kc sem ajuste climático (FAO-56 eq. 62).
 - Chuva total não é balanço hídrico. Para risco por data de plantio, use o ZARC (MAPA).
 - A estação da ANA mede chuva num ponto, que pode estar a dezenas de km da lavoura. A NASA POWER vem de grade de satélite/reanálise e, no teste em Rio Verde-GO, deu chuva bem menor que a estação local. O app aceita CSV do pluviômetro da fazenda, que é a melhor fonte quando existe.

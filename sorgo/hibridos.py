@@ -44,6 +44,8 @@ class Hibrido:
     posicionamento: str = ""
     exportacao: dict[str, float] = field(default_factory=dict)  # só os informados; macros kg/t, micros g/t
     extracao: dict[str, float] = field(default_factory=dict)
+    florescimento_dae: float | None = None  # média de mín e máx do catálogo (suposto em DAE)
+    emissao_dae: float | None = None        # emissão da panícula, média de mín e máx (DAE)
 
     @property
     def rotulo(self) -> str:
@@ -64,6 +66,11 @@ def _intervalo(a, b, un="dias") -> str:
     if a is None:
         return ""
     return f"{a:g} {un}" if b is None or a == b else f"{a:g}–{b:g} {un}"
+
+
+def _media(a, b) -> float | None:
+    vals = [v for v in (_num(a), _num(b)) if v is not None]
+    return sum(vals) / len(vals) if vals else None
 
 
 def _tabela(arquivo: Path, aba: str) -> pd.DataFrame:
@@ -110,7 +117,10 @@ def carregar(arquivo: Path | str = ARQUIVO) -> tuple[list[Hibrido], list[str]]:
             nome, int(round(ciclo)), "", fonte, str(r.get("Ciclo") or "").strip(),
             _intervalo(r.get("Florescimento mín (dias)"), r.get("Florescimento máx (dias)")),
             _intervalo(r.get("Colheita mín (dias)"), r.get("Colheita máx (dias)")),
-            str(r.get("Posicionamento / recomendação") or "").strip(), exp, ext))
+            str(r.get("Posicionamento / recomendação") or "").strip(), exp, ext,
+            _media(r.get("Florescimento mín (dias)"), r.get("Florescimento máx (dias)")),
+            _media(r.get("Emissão panícula mín (dias após emergência)"),
+                   r.get("Emissão panícula máx (dias após emergência)"))))
         if not exp:
             avisos.append(f"{nome}: sem dados de extração e exportação no catálogo; o app usa o padrão da Embrapa.")
     return out, avisos
