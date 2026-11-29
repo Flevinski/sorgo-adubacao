@@ -258,16 +258,16 @@ def salvar_solo():
         return
     a.origem = ss.get("sf_origem", "digitada")
     ss.solo[alvo] = a.como_dict()
-    ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} salva.")
+    ss.solo_msg = ("ok", f"Análise salva ({nome_alvo(alvo)}).")
     ss.sf_origem = "digitada"
 
 
 def apagar_solo():
     alvo = alvo_solo()
     if ss.solo.pop(alvo, None) is not None:
-        ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} apagada.")
+        ss.solo_msg = ("ok", f"Análise apagada ({nome_alvo(alvo)}).")
     carregar_solo()
-    ss.solo_msg = ("ok", f"Análise de {nome_alvo(alvo)} apagada.")
+    ss.solo_msg = ("ok", f"Análise apagada ({nome_alvo(alvo)}).")
 
 
 def pdf_para_form(leitura: solo.LeituraPDF, arquivo: str):
@@ -315,7 +315,7 @@ with t_solo:
                          format_func=lambda i: ss.cad_talhoes[i]["nome"])
 
     if ss.solo_via == "digitar":
-        st.markdown(f"**Análise de {nome_alvo(alvo_solo())}** — camada 0–20 cm")
+        st.markdown(f"**Análise: {nome_alvo(alvo_solo())}** — camada 0–20 cm")
         c1, c2 = st.columns(2)
         c1.text_input("Argila (%)", key="sf_argila", placeholder="ex.: 45")
         c2.selectbox("Extrator de P", list(solo.EXTRATORES), key="sf_extrator", format_func=solo.EXTRATORES.get)
@@ -367,7 +367,7 @@ with t_solo:
                           disabled=not any(a.completa for a in lidas.values()))
 
     else:  # pdf
-        st.markdown(f"Envie o laudo em PDF de **{nome_alvo(alvo_solo())}**. O app procura os teores no texto e "
+        st.markdown(f"Envie o laudo em PDF (**{nome_alvo(alvo_solo())}**). O app procura os teores no texto e "
                     "leva os valores para o formulário, para você conferir antes de salvar.")
         st.caption("A leitura depende do leiaute de cada laboratório e pode errar ou não achar valores. "
                    "PDF escaneado (imagem) não tem texto e não é lido.")
