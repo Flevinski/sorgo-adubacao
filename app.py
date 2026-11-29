@@ -19,7 +19,7 @@ def _recarregar_modulos_alterados():
         if not arq or not os.path.exists(arq):
             continue
         mt = os.path.getmtime(arq)
-        if getattr(mod, "_carregado_em", mt) != mt:
+        if getattr(mod, "_carregado_em", None) != mt:  # sem marca = carregado por versão anterior do app
             mod = importlib.reload(mod)
         mod._carregado_em = mt
 
