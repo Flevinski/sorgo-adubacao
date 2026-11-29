@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from sorgo import ana, chuva, coordenadas, hibridos, municipios
+from sorgo import ana, chuva, coordenadas, hibridos, municipios, talhoes
 from sorgo.recomendacao import (EXPORTACAO_ANTECESSORA, Entrada,
                                 produtos, recomendar, sistema_para)
 
@@ -15,12 +15,9 @@ st.set_page_config(page_title="Adubação do sorgo granífero", page_icon="🌾"
 
 UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
        "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
-KG_SACA = 60  # saca padrão de grãos
-OUTRO = "__outro__"
+KG_SACA = talhoes.KG_SACA  # saca padrão de grãos
 MAX_ESTACOES = 10  # quantas estações próximas testar no modo automático
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANTECESSORAS = {"soja": "Soja", "milho": "Milho", "feijao": "Feijão", "algodao": "Algodão",
-                "pasto": "Pastagem / braquiária", "pousio": "Pousio", "outra": "Outra"}
 
 
 @st.cache_data
@@ -69,15 +66,16 @@ def proximo_20_fev(hoje: date) -> date:
 
 
 st.title("Recomendação de adubação — sorgo granífero")
-st.caption("N, P₂O₅ e K₂O a partir do local, da análise de solo, da meta de produtividade, da cultura "
-           "anterior e da chuva histórica do município. Os valores iniciais são um exemplo. "
-           "Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsável.")
+st.caption("Uma recomendação por talhão: local, análise de solo, meta de produtividade, cultura anterior e chuva "
+           "histórica. Os valores iniciais são um exemplo. Ferramenta de apoio: a recomendação final é do "
+           "engenheiro-agrônomo responsável.")
 
-abas = st.tabs(["1. Identificação e meta", "2. Chuva", "3. Análise de solo", "4. Fósforo e antecessora",
-                "5. Fertilizantes", "6. Recomendação"])
-t1, t_chuva, t2, t3, t4, t_rec = abas
+abas = st.tabs(["1. Fazenda", "2. Talhões", "3. Chuva", "4. Análise de solo", "5. Fósforo e antecessora",
+                "6. Fertilizantes", "7. Recomendação"])
+t_faz, t_tal, t_chuva, t2, t3, t4, t_rec = abas
 
-with t1:
+# --------------------------------------------------------------------- 1. fazenda
+with t_faz:
     c1, c2 = st.columns(2)
     produtor = c1.text_input("Nome do produtor")
     fazenda = c2.text_input("Nome da fazenda")
@@ -102,49 +100,73 @@ with t1:
         dist_sede = ana.distancia_km(gps[0], gps[1], mun["lat"], mun["lon"])
         if dist_sede > 80:
             st.warning(f"O ponto GPS está a {dist_sede:.0f} km da sede de {mun_nome}. Confira as coordenadas e o município.")
-    c1, c2 = st.columns(2)
-    epoca = c1.selectbox("Época", ["safrinha", "safra"], format_func=lambda x: "2ª safra (safrinha)" if x == "safrinha" else "Safra de verão")
-    prod_sc = c2.number_input("Produtividade esperada (sc/ha)", 10.0, 250.0, 83.0, 1.0, format="%.0f",
-                              help=f"Saca de {KG_SACA} kg. Define a faixa da tabela de adubação e a reposição "
-                                   "do que os grãos exportam.")
-    prod = prod_sc * KG_SACA / 1000  # t/ha, unidade usada nas tabelas
-    c2.caption(f"= {prod:.2f} t/ha".replace(".", ","))
-    c1, c2 = st.columns(2)
-    sis_escolha = c1.selectbox("Sistema de interpretação", ["auto", "cerrado", "mg"],
-                               format_func={"auto": "Automático pelo estado", "cerrado": "Cerrado (Embrapa)", "mg": "Minas Gerais (CFSEMG)"}.get)
-    plantio = c2.date_input("Data do plantio", proximo_20_fev(date.today()), format="DD/MM/YYYY")
-    st.caption("Cerrado: P pela Embrapa Cerrados; K e N pela CFSEMG." if sistema_para(uf, sis_escolha) == "cerrado"
-               else "CFSEMG (Minas Gerais), via Embrapa Milho e Sorgo.")
-    cat_hib, avisos_hib = catalogo_hibridos()
-    por_nome = {h.nome: h for h in cat_hib}
-    c1, c2 = st.columns(2)
-    hib_sel = c1.selectbox("Híbrido utilizado", [*por_nome, OUTRO],
-                           format_func=lambda n: por_nome[n].rotulo if n in por_nome else
-                           ("Não cadastrado (informar)" if cat_hib else "Catálogo vazio — informar o híbrido"))
-    hib = por_nome.get(hib_sel)
-    if hib:
-        hib_nome = hib.nome
-        ciclo = hib.ciclo_dias
-        c2.text_input("Ciclo (dias, do catálogo)", f"{ciclo}", disabled=True,
-                      help="Da semeadura à maturação fisiológica, conforme data/hibridos.xlsx.")
-        c1, c2 = st.columns(2)
-        anos = int(c1.number_input("Anos de histórico", 3, 45, 20))
-    else:
-        hib_nome = c2.text_input("Nome do híbrido")
-        c1, c2 = st.columns(2)
-        ciclo = int(c1.number_input("Ciclo (dias)", 60, 200, 115,
-                                    help="Híbrido fora do catálogo: informe o ciclo da empresa de sementes."))
-        anos = int(c2.number_input("Anos de histórico", 3, 45, 20))
-    if hib:
-        coef = [f"{k} {v:g}" for k, v in hib.exportacao.items()]
-        st.caption(f"Ciclo de {ciclo} dias. " + (f"Exportação do híbrido (kg/t): {', '.join(coef)}. " if coef else
-                   "Sem coeficientes próprios no catálogo: nutrientes pelo padrão da Embrapa. ")
-                   + (f"Fonte: {hib.fonte}." if hib.fonte else ""))
-    for a in avisos_hib:
-        st.warning(a)
-    st.caption("Próximos passos: chuva (aba 2), análise de solo (3), fósforo e antecessora (4) e fertilizantes (5). "
-               "A recomendação sai na aba 6.")
+
+# --------------------------------------------------------------------- 2. talhões
+cat_hib, avisos_hib = catalogo_hibridos()
+with t_tal:
+    st.markdown("Uma linha por talhão. Use **+** no fim da tabela para incluir e a lixeira para excluir.")
+    if "talhoes_base" not in st.session_state:
+        st.session_state.talhoes_base = talhoes.exemplo(proximo_20_fev(date.today()))
+    nomes_cat = ", ".join(h.nome for h in cat_hib)
+    tabela = st.data_editor(
+        st.session_state.talhoes_base, key="editor_talhoes", num_rows="dynamic", hide_index=True,
+        column_config={
+            talhoes.C_NOME: st.column_config.TextColumn(required=True),
+            talhoes.C_AREA: st.column_config.NumberColumn(min_value=0.0, step=0.1, format="%.1f"),
+            talhoes.C_EPOCA: st.column_config.SelectboxColumn(options=list(talhoes.EPOCAS.values())),
+            talhoes.C_ANT: st.column_config.SelectboxColumn(options=list(talhoes.ANTECESSORAS.values())),
+            talhoes.C_DATA: st.column_config.DateColumn(format="DD/MM/YYYY"),
+            talhoes.C_PROD: st.column_config.NumberColumn(min_value=0.0, step=1.0, format="%.0f",
+                                                          help=f"Saca de {KG_SACA} kg."),
+            talhoes.C_SIS: st.column_config.SelectboxColumn(options=list(talhoes.SISTEMAS.values())),
+            talhoes.C_HIB: st.column_config.TextColumn(
+                help=("Nome igual ao do catálogo puxa o ciclo e os coeficientes: " + nomes_cat) if cat_hib
+                else "Catálogo de híbridos vazio: informe o ciclo na coluna ao lado."),
+            talhoes.C_CICLO: st.column_config.NumberColumn(
+                min_value=60, max_value=200, step=1, format="%d",
+                help="Só para híbrido fora do catálogo (do catálogo, o ciclo vem da planilha)."),
+        })
+    lista_tal, erros_tal = talhoes.validar(tabela, cat_hib)
+    for msg in erros_tal:
+        st.error(msg)
+    for msg in avisos_hib:
+        st.warning(msg)
+    if lista_tal:
+        area_tot = sum(t.area_ha for t in lista_tal)
+        st.caption(f"{len(lista_tal)} talhão(ões) válido(s), {area_tot:,.1f} ha.".replace(",", "X").replace(".", ",").replace("X", "."))
+        st.dataframe(pd.DataFrame([{
+            "Talhão": t.nome, "Plantio": f"{t.plantio:%d/%m/%Y}", "Ciclo (dias)": t.ciclo,
+            "Origem do ciclo": "catálogo" if t.hibrido_cadastrado else "informado",
+            "Meta (t/ha)": round(t.prod_t, 2),
+            "Sistema usado": "Cerrado (Embrapa)" if sistema_para(uf, t.sistema) == "cerrado" else "CFSEMG (MG)",
+        } for t in lista_tal]), hide_index=True)
+
+if not lista_tal:
+    for aba in (t_chuva, t2, t3, t4, t_rec):
+        with aba:
+            st.info("Cadastre ao menos um talhão válido na aba 2.")
+    st.stop()
+
+tal = st.sidebar.selectbox("Talhão em análise", lista_tal, format_func=lambda t: f"{t.nome} — {t.area_ha:g} ha")
+st.sidebar.caption("As abas 3 a 5 e 7 mostram o talhão escolhido aqui. Cada talhão guarda os próprios dados "
+                   "durante o uso (renomear o talhão zera os dados dele).")
+
+
+def K(campo: str) -> str:
+    """Chave do campo para o talhão em análise: cada talhão guarda os próprios valores."""
+    return f"{campo}__{tal.chave}"
+
+
+epoca, ant, plantio, prod_sc, prod = tal.epoca, tal.antecessora, tal.plantio, tal.prod_sc, tal.prod_t
+sis_escolha, hib, hib_nome, ciclo = tal.sistema, tal.hibrido_cadastrado, tal.hibrido, tal.ciclo
+for aba in (t_chuva, t2, t3, t_rec):
+    with aba:
+        st.info(f"Talhão: **{tal.nome}** ({tal.area_ha:g} ha) — plantio {plantio:%d/%m/%Y}, "
+                f"{talhoes.EPOCAS[epoca].lower()}, meta {prod_sc:.0f} sc/ha. Troque o talhão na barra lateral.")
+
+# --------------------------------------------------------------------- 3. chuva
 with t_chuva:
+    anos = int(st.number_input("Anos de histórico", 3, 45, 20))
     if gps:
         lat, lon = gps
         st.caption(f"Ponto usado: {lat:.5f}, {lon:.5f} — GPS da fazenda (aba 1).")
@@ -178,48 +200,51 @@ with t_chuva:
 
 with t2:
     c1, c2, c3 = st.columns(3)
-    argila = c1.number_input("Argila (%)", 0.0, 100.0, 45.0, 1.0)
-    extrator = c2.selectbox("Extrator de P", ["mehlich", "resina"], format_func={"mehlich": "Mehlich-1", "resina": "Resina"}.get)
-    p = c3.number_input("P (mg/dm³)", 0.0, 500.0, 7.0, 0.1)
+    argila = c1.number_input("Argila (%)", 0.0, 100.0, 45.0, 1.0, key=K("argila"))
+    extrator = c2.selectbox("Extrator de P", ["mehlich", "resina"], key=K("extrator"),
+                            format_func={"mehlich": "Mehlich-1", "resina": "Resina"}.get)
+    p = c3.number_input("P (mg/dm³)", 0.0, 500.0, 7.0, 0.1, key=K("p"))
     c1, c2, c3 = st.columns(3)
-    k_val = c1.number_input("K", 0.0, 2000.0, 55.0, 1.0)
-    k_un = c2.selectbox("Unidade de K", ["mg/dm³", "cmolc/dm³", "mmolc/dm³"])
+    k_val = c1.number_input("K", 0.0, 2000.0, 55.0, 1.0, key=K("k"))
+    k_un = c2.selectbox("Unidade de K", ["mg/dm³", "cmolc/dm³", "mmolc/dm³"], key=K("k_un"))
     k_mg = k_val * {"mg/dm³": 1, "cmolc/dm³": 391, "mmolc/dm³": 39.1}[k_un]
-    zn = c3.number_input("Zn (mg/dm³, Mehlich-1)", 0.0, 100.0, 1.4, 0.1)
+    zn = c3.number_input("Zn (mg/dm³, Mehlich-1)", 0.0, 100.0, 1.4, 0.1, key=K("zn"))
     c1, c2, c3 = st.columns(3)
-    ca_ = c1.number_input("Ca (cmolc/dm³)", 0.0, 30.0, 2.8, 0.1)
-    mg_ = c2.number_input("Mg (cmolc/dm³)", 0.0, 30.0, 0.9, 0.1)
-    hal = c3.number_input("H+Al (cmolc/dm³)", 0.0, 30.0, 4.2, 0.1)
+    ca_ = c1.number_input("Ca (cmolc/dm³)", 0.0, 30.0, 2.8, 0.1, key=K("ca"))
+    mg_ = c2.number_input("Mg (cmolc/dm³)", 0.0, 30.0, 0.9, 0.1, key=K("mg"))
+    hal = c3.number_input("H+Al (cmolc/dm³)", 0.0, 30.0, 4.2, 0.1, key=K("hal"))
     st.markdown("**Subsuperfície (20–40 cm) e calagem**")
     c1, c2, c3, c4 = st.columns(4)
-    ca2 = c1.number_input("Ca 20–40 (cmolc/dm³)", 0.0, 30.0, 0.6, 0.1)
-    m2 = c2.number_input("m% 20–40", 0.0, 100.0, 15.0, 1.0)
-    v2 = c3.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).")
-    prnt = c4.number_input("PRNT (%)", 1.0, 150.0, 85.0, 1.0)
+    ca2 = c1.number_input("Ca 20–40 (cmolc/dm³)", 0.0, 30.0, 0.6, 0.1, key=K("ca2"))
+    m2 = c2.number_input("m% 20–40", 0.0, 100.0, 15.0, 1.0, key=K("m2"))
+    v2 = c3.number_input("V% desejado", 0.0, 100.0, 60.0, 1.0, help="Cerrado: 50–60% (Embrapa).", key=K("v2"))
+    prnt = c4.number_input("PRNT (%)", 1.0, 150.0, 85.0, 1.0, key=K("prnt"))
 
 with t3:
     c2, c3 = st.columns(2)
-    nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], format_func=lambda x: f"{x}% do potencial")
-    anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1))
-    st.markdown("**Cultura antecessora**")
-    c1, c2, c3, c4 = st.columns(4)
-    ant = c1.selectbox("Cultura", list(ANTECESSORAS), format_func=ANTECESSORAS.get)
-    ya = c2.number_input("Produtividade (t/ha)", 0.0, 20.0, 3.8, 0.1)
-    pa = c3.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0)
-    ka = c4.number_input("K₂O aplicado (kg/ha)", 0.0, 500.0, 80.0, 5.0)
+    nc_pct = c2.selectbox("P corretivo (Cerrado): nível crítico", [80, 90], key=K("nc"),
+                          format_func=lambda x: f"{x}% do potencial")
+    anos_corr = int(c3.number_input("P corretivo: aplicar em (anos)", 1, 10, 1, key=K("anos_corr")))
+    st.markdown(f"**Cultura antecessora: {talhoes.ANTECESSORAS[ant]}** (definida na aba 2)")
+    c1, c2, c3 = st.columns(3)
+    ya = c1.number_input("Produtividade da antecessora (t/ha)", 0.0, 20.0, 3.8, 0.1, key=K("ya"))
+    pa = c2.number_input("P₂O₅ aplicado (kg/ha)", 0.0, 500.0, 90.0, 5.0, key=K("pa"))
+    ka = c3.number_input("K₂O aplicado (kg/ha)", 0.0, 500.0, 80.0, 5.0, key=K("ka"))
     ref = EXPORTACAO_ANTECESSORA.get(ant)
     c1, c2, c3 = st.columns(3)
     epa = c1.number_input("Exportação P₂O₅ (kg/t)", 0.0, 100.0, float(ref["P2O5"]) if ref else 0.0, 0.1,
-                          key=f"epa_{ant}", help="Padrão: Embrapa (soja e milho). Para outras, informe.")
-    eka = c2.number_input("Exportação K₂O (kg/t)", 0.0, 100.0, float(ref["K2O"]) if ref else 0.0, 0.1, key=f"eka_{ant}")
-    depois = c3.selectbox("Análise de solo feita", [False, True],
+                          key=K(f"epa_{ant}"), help="Padrão: Embrapa (soja e milho). Para outras, informe.")
+    eka = c2.number_input("Exportação K₂O (kg/t)", 0.0, 100.0, float(ref["K2O"]) if ref else 0.0, 0.1, key=K(f"eka_{ant}"))
+    depois = c3.selectbox("Análise de solo feita", [False, True], key=K("depois"),
                           format_func=lambda x: "Depois da colheita da antecessora" if x else "Antes da antecessora")
     c1, c2, c3 = st.columns(3)
-    apr = c1.number_input("Aproveitamento do saldo (%)", 0, 100, 50, 5, help="Premissa, não é valor oficial.")
-    s_ant = c2.selectbox("Antecessora recebeu S neste ano?", [False, True], format_func=lambda x: "Sim" if x else "Não")
-    n_adj = c3.number_input("Ajuste manual de N (kg/ha, ±)", -100.0, 100.0, 0.0, 5.0)
+    apr = c1.number_input("Aproveitamento do saldo (%)", 0, 100, 50, 5, help="Premissa, não é valor oficial.", key=K("apr"))
+    s_ant = c2.selectbox("Antecessora recebeu S neste ano?", [False, True], key=K("s_ant"),
+                         format_func=lambda x: "Sim" if x else "Não")
+    n_adj = c3.number_input("Ajuste manual de N (kg/ha, ±)", -100.0, 100.0, 0.0, 5.0, key=K("n_adj"))
 
 with t4:
+    st.caption("Valem para todos os talhões da fazenda.")
     c1, c2 = st.columns(2)
     modo = c1.radio("Modo", ["formulado", "simples"], format_func={"formulado": "Formulado NPK + complementos", "simples": "Fontes simples"}.get)
     formulado = c2.text_input("Formulado (N-P₂O₅-K₂O)", "08-28-16")
@@ -247,7 +272,7 @@ ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
     if fonte == "csv":
         if arq is None:
-            raise ValueError("Envie o CSV do pluviômetro no item 1.")
+            raise ValueError("Envie o CSV do pluviômetro na aba 3.")
         est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
     elif fonte == "ana" and erro_inv:
@@ -299,14 +324,15 @@ n_total = n_sem + r.n_cobertura
 
 # --------------------------------------------------------------------- saída
 with t_rec:
-    st.subheader(f"Recomendação para {prod_sc:.0f} sc/ha — {mun_nome}/{uf}")
+    st.subheader(f"{tal.nome}: recomendação para {prod_sc:.0f} sc/ha")
     nome_epoca = "2ª safra (safrinha)" if epoca == "safrinha" else "Safra de verão"
     nome_sis = "Cerrado (Embrapa)" if r.sistema == "cerrado" else "CFSEMG (MG)"
     id1, id2 = st.columns(2)
     id1.markdown(f"**Produtor:** {produtor or '—'}  \n**Fazenda:** {fazenda or '—'}  \n"
                  f"**GPS:** {f'{gps[0]:.5f}, {gps[1]:.5f}' if gps else '—'}  \n"
-                 f"**Município/Estado:** {mun_nome}/{uf}  \n**Época:** {nome_epoca}")
-    id2.markdown(f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
+                 f"**Município/Estado:** {mun_nome}/{uf}  \n**Talhão:** {tal.nome} ({tal.area_ha:g} ha)")
+    id2.markdown(f"**Época:** {nome_epoca}  \n**Antecessora:** {talhoes.ANTECESSORAS[ant]}  \n"
+                 f"**Data do plantio:** {plantio:%d/%m/%Y}  \n**Híbrido:** {hib_nome or '—'} ({ciclo} dias)  \n"
                  f"**Sistema:** {nome_sis}  \n**Meta:** {prod_sc:.0f} sc/ha")
     st.divider()
     c1, c2, c3 = st.columns(3)
@@ -355,6 +381,8 @@ with t_rec:
         f"Fazenda: {fazenda or '-'}",
         f"GPS da fazenda: {gps[0]:.5f}, {gps[1]:.5f}" if gps else "GPS da fazenda: -",
         f"Município/Estado: {mun_nome}/{uf}",
+        f"Talhão: {tal.nome} ({tal.area_ha:g} ha)",
+        f"Cultura antecessora: {talhoes.ANTECESSORAS[ant]}",
         f"Época: {'2ª safra (safrinha)' if epoca == 'safrinha' else 'safra de verão'}",
         f"Produtividade esperada: {prod_sc:.0f} sc/ha ({prod:.2f} t/ha; saca de {KG_SACA} kg)",
         f"Sistema de interpretação: {'Cerrado (Embrapa)' if r.sistema == 'cerrado' else 'CFSEMG (MG)'}",
@@ -370,7 +398,7 @@ with t_rec:
         "", "Alertas:", *[f"- {a}" for a in alertas],
         "", "Memória de cálculo:", *[f"- {m}" for m in r.memoria],
     ])
-    st.download_button("Baixar recomendação (.txt)", relatorio, file_name=f"adubacao_sorgo_{(fazenda or mun_nome).replace(' ', '_')}.txt")
+    st.download_button("Baixar recomendação (.txt)", relatorio, file_name=f"adubacao_sorgo_{(fazenda or mun_nome).replace(' ', '_')}_{tal.chave}.txt")
 
 # --------------------------------------------------------------------- chuva
 with t_chuva:
@@ -410,12 +438,12 @@ with t_chuva:
 with t_rec:
     with st.expander("Fontes e premissas"):
         st.markdown("""
-    - **Exportação e extração do sorgo**: Coelho, A. M. *Extração, exportação e ciclagem de nutrientes por híbridos de sorgo granífero*. Embrapa Milho e Sorgo, Comunicado Técnico 258, 2023.
-    - **Sistema MG**: Embrapa Milho e Sorgo, Sistema de Produção 2 (9ª ed., 2015), citando a CFSEMG (Alvarez V. et al., 1999).
-    - **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 (Sousa, Lobato et al.). K no Cerrado usa as classes da CFSEMG.
-    - **Antecessora**: soja 15 kg P₂O₅/t e 20 kg K₂O/t; milho 5 kg P₂O₅/t e 3,7 kg K₂O/t (Embrapa CT 33 e CT 142).
-    - **Chuva**: estações pluviométricas da Rede Hidrometeorológica Nacional, serviço HidroWeb da ANA (dado consistido quando existe, senão bruto). Comparação e reserva: NASA POWER, PRECTOTCORR (grade de satélite/reanálise). Consumo de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
-    - **Coordenadas**: sede do município, base kelvins/municipios-brasileiros (MIT).
-    - **Premissas não oficiais**: aproveitamento de 50% do saldo da antecessora; N de semeadura com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção 5 kg/t entre 6 e 8 t/ha.
-    - **Fora do escopo**: tabelas oficiais de SP, PR, RS/SC e de outros estados; dose de gesso; boro.
-    """)
+- **Exportação e extração do sorgo**: Coelho, A. M. *Extração, exportação e ciclagem de nutrientes por híbridos de sorgo granífero*. Embrapa Milho e Sorgo, Comunicado Técnico 258, 2023.
+- **Sistema MG**: Embrapa Milho e Sorgo, Sistema de Produção 2 (9ª ed., 2015), citando a CFSEMG (Alvarez V. et al., 1999).
+- **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 (Sousa, Lobato et al.). K no Cerrado usa as classes da CFSEMG.
+- **Antecessora**: soja 15 kg P₂O₅/t e 20 kg K₂O/t; milho 5 kg P₂O₅/t e 3,7 kg K₂O/t (Embrapa CT 33 e CT 142).
+- **Chuva**: estações pluviométricas da Rede Hidrometeorológica Nacional, serviço HidroWeb da ANA (dado consistido quando existe, senão bruto). Comparação e reserva: NASA POWER, PRECTOTCORR (grade de satélite/reanálise). Consumo de 450–550 mm no ciclo: Embrapa Milho e Sorgo (Costa, Couto e Borgonovi).
+- **Coordenadas**: sede do município, base kelvins/municipios-brasileiros (MIT).
+- **Premissas não oficiais**: aproveitamento de 50% do saldo da antecessora; N de semeadura com 25 kg/ha (meio da faixa 20–30); K₂O de manutenção 5 kg/t entre 6 e 8 t/ha.
+- **Fora do escopo**: tabelas oficiais de SP, PR, RS/SC e de outros estados; dose de gesso; boro.
+""")

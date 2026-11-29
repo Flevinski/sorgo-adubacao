@@ -1,6 +1,6 @@
 # Adubação do sorgo granífero
 
-App em Streamlit que recomenda N, P₂O₅ e K₂O para sorgo granífero a partir de:
+App em Streamlit que recomenda N, P₂O₅ e K₂O para sorgo granífero, **talhão a talhão**, a partir de:
 
 - **local de plantio** (estado e município, com coordenadas da sede);
 - **análise de solo** (argila, P, K, Ca, Mg, H+Al, Zn e subsuperfície);
@@ -10,6 +10,16 @@ App em Streamlit que recomenda N, P₂O₅ e K₂O para sorgo granífero a parti
 - **chuva histórica** na janela do ciclo, buscada automaticamente nas estações pluviométricas da ANA (com a NASA POWER como comparação e reserva).
 
 Ferramenta de apoio: a recomendação final é do engenheiro-agrônomo responsável.
+
+## Como o app está organizado
+
+1. **Fazenda**: produtor, fazenda, GPS, município e estado.
+2. **Talhões**: tabela com nome, área, época, antecessora, data de plantio estimada, produtividade esperada (sc/ha), sistema de interpretação e híbrido (ciclo do catálogo ou informado).
+3. **Chuva**, 4. **Análise de solo** e 5. **Fósforo e antecessora**: do talhão escolhido na barra lateral; cada talhão guarda os próprios valores durante o uso.
+6. **Fertilizantes**: valem para a fazenda inteira.
+7. **Recomendação** do talhão escolhido.
+
+Os dados ficam só na sessão aberta: ao fechar o app, eles se perdem (salvar e abrir o projeto da fazenda é o próximo passo).
 
 ## Rodar no computador
 
@@ -47,6 +57,7 @@ Coeficiente em branco usa o padrão da Embrapa (Coelho, 2023). A aba `instrucoes
 | `sorgo/recomendacao.py` | Tabelas, coeficientes e cálculo (com a fonte de cada número) |
 | `sorgo/ana.py` | Estações pluviométricas e séries diárias da ANA (HidroWeb) |
 | `sorgo/chuva.py` | Download da NASA POWER, leitura de CSV e estatísticas da janela do ciclo |
+| `sorgo/talhoes.py` | Tabela de talhões da fazenda e validação |
 | `sorgo/hibridos.py` + `data/hibridos.xlsx` | Catálogo de híbridos (ciclo e coeficientes) |
 | `sorgo/municipios.py` + `data/municipios.csv` | Coordenadas dos 5.570 municípios |
 | `tests/` | Testes (`python -m pytest`) |
