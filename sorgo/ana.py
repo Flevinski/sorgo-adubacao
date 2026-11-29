@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import date
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 BASE = "https://telemetriaws1.ana.gov.br/ServiceANA.asmx"
 
@@ -40,6 +42,16 @@ VIZINHOS = {
     "RR": ["AM", "PA"], "RS": ["SC"], "SC": ["PR", "RS"], "SE": ["AL", "BA"],
     "SP": ["MG", "RJ", "PR", "MS"], "TO": ["MA", "PI", "BA", "GO", "MT", "PA"],
 }
+
+
+def _sessao() -> requests.Session:
+    """Sessão com novas tentativas: o serviço da ANA às vezes recusa uma chamada e aceita a seguinte."""
+    s = requests.Session()
+    tent = Retry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504),
+                 allowed_methods=("GET",), raise_on_status=False)
+    s.mount("https://", HTTPAdapter(max_retries=tent))
+    s.headers["User-Agent"] = "sorgo-adubacao (github.com/Flevinski/sorgo-adubacao)"
+    return s
 
 
 @dataclass
@@ -94,7 +106,7 @@ def baixar_inventario(uf: str, timeout: int = 60) -> list[Estacao]:
     params = {"codEstDE": "", "codEstATE": "", "tpEst": "2", "nmEst": "", "nmRio": "", "codSubBacia": "",
               "codBacia": "", "nmMunicipio": "", "nmEstado": NOME_ESTADO[uf], "sgResp": "", "sgOper": "",
               "telemetrica": ""}
-    r = requests.get(f"{BASE}/HidroInventario", params=params, timeout=timeout)
+    r = _sessao().get(f"{BASE}/HidroInventario", params=params, timeout=timeout)
     r.raise_for_status()
     return ler_inventario(r.content, uf)
 
@@ -157,6 +169,6 @@ def ler_serie(xml: str | bytes) -> dict[date, float]:
 def baixar_serie(codigo: str, inicio: date, fim: date, timeout: int = 90) -> dict[date, float]:
     params = {"codEstacao": codigo, "dataInicio": f"{inicio:%d/%m/%Y}", "dataFim": f"{fim:%d/%m/%Y}",
               "tipoDados": "2", "nivelConsistencia": ""}
-    r = requests.get(f"{BASE}/HidroSerieHistorica", params=params, timeout=timeout)
+    r = _sessao().get(f"{BASE}/HidroSerieHistorica", params=params, timeout=timeout)
     r.raise_for_status()
     return ler_serie(r.content)

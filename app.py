@@ -212,6 +212,7 @@ linhas, n_sem, alertas_prod = produtos(r, modo, formulado, fonte_p, fonte_n, kcl
 
 # chuva
 est, est_nasa, fonte_chuva, erro_chuva, avaliadas = None, None, "", "", []
+fonte_reserva = False
 ini, fim = chuva.periodo_download(plantio, ciclo, anos)
 try:
     if fonte == "csv":
@@ -219,9 +220,9 @@ try:
             raise ValueError("Envie o CSV do pluviômetro no item 1.")
         est = chuva.estatisticas(chuva.ler_csv(arq.getvalue().decode("utf-8", errors="replace")), plantio, ciclo)
         fonte_chuva = f"arquivo {arq.name}"
+    elif fonte == "ana" and erro_inv:
+        fonte_reserva = True  # ANA fora do ar: cai para a NASA, com aviso
     elif fonte == "ana":
-        if erro_inv:
-            raise ValueError(erro_inv)
         testar = cand_ana[:MAX_ESTACOES] if est_escolhida == "auto" else [e for e in cand_ana if e.codigo == est_escolhida]
         meta_anos = max(5, round(0.7 * anos))
         with st.spinner("Baixando séries das estações na ANA…"):
@@ -246,10 +247,12 @@ try:
                 est_nasa = chuva.estatisticas(serie_nasa(round(lat, 4), round(lon, 4), ini, fim), plantio, ciclo)
         except (requests.RequestException, ValueError):
             est_nasa = None
-        if fonte == "nasa":
+        if fonte == "nasa" or fonte_reserva:
             if est_nasa is None:
                 raise ValueError("Não consegui obter a chuva da NASA POWER agora. Tente de novo ou use outra fonte.")
             est, fonte_chuva = est_nasa, "NASA POWER (PRECTOTCORR, grade de satélite/reanálise)"
+            if fonte_reserva:
+                fonte_chuva += f" — usada como reserva: {erro_inv.rstrip('.')}"
 except requests.RequestException as ex:
     erro_chuva = f"Não consegui acessar a fonte de chuva agora ({ex.__class__.__name__}). Tente de novo ou use outra fonte."
 except ValueError as ex:
