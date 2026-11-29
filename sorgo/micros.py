@@ -4,7 +4,7 @@ Critério escolhido pelo usuário: dose = extração total pela planta × produt
 Coeficiente do híbrido (catálogo, g/t); sem ele, a referência da Embrapa:
 Coelho (2023), Embrapa Milho e Sorgo, Comunicado Técnico 258, Tabelas 2 e 5 — médias de
 4 híbridos, produtividade média 6,53 t/ha, convertidas para g por t de grão.
-A Embrapa não publica extração de B para o sorgo nessas fontes: sem coeficiente do híbrido, B fica sem dose.
+Sem referência da Embrapa (caso do B), usa a média dos híbridos do catálogo que têm o coeficiente.
 Ferro: sem dose (o Doc. 80 da Embrapa Cerrados não recomenda Fe no solo; a extração de Fe do
 catálogo parece incluir contaminação por terra). A extração aparece só como informação.
 A análise de solo é mostrada (classe pela Embrapa Cerrados, Doc. 80) mas não altera a dose.
@@ -50,7 +50,10 @@ def classe(teor: float, faixa: tuple[float, float]) -> str:
 
 
 def recomendar(teores: dict[str, float | None], sistema: str, prod_t_ha: float,
-               extracao_hibrido: dict[str, float], exportacao_hibrido: dict[str, float]) -> dict[str, DoseMicro]:
+               extracao_hibrido: dict[str, float], exportacao_hibrido: dict[str, float],
+               media_catalogo: dict[str, tuple[float, int]] | None = None) -> dict[str, DoseMicro]:
+    """media_catalogo: nutriente -> (média de extração g/t, nº de híbridos)."""
+    media_catalogo = media_catalogo or {}
     sis = "cerrado" if sistema == "cerrado" else "mg"
     out: dict[str, DoseMicro] = {}
     for n in MICROS_DOSE:
@@ -60,9 +63,21 @@ def recomendar(teores: dict[str, float | None], sistema: str, prod_t_ha: float,
             coef, origem = extracao_hibrido[n], "híbrido"
         elif n in EXTRACAO_EMBRAPA:
             coef, origem = EXTRACAO_EMBRAPA[n], "Embrapa (CT 258)"
+        elif n in media_catalogo:
+            coef, origem = media_catalogo[n][0], f"média de {media_catalogo[n][1]} híbridos do catálogo"
         else:
             coef, origem = None, "sem referência"
         exp = exportacao_hibrido.get(n, EXPORTACAO_EMBRAPA.get(n))
         dose = coef * prod_t_ha / 1000 if coef is not None else 0.0
         out[n] = DoseMicro(n, teor, cls, coef, origem, exp * prod_t_ha / 1000 if exp is not None else None, dose)
+    return out
+
+
+def media_catalogo(hibridos: list) -> dict[str, tuple[float, int]]:
+    """Média da extração (g/t) de cada micronutriente entre os híbridos do catálogo que a informam."""
+    out = {}
+    for n in MICROS_DOSE:
+        vals = [h.extracao[n] for h in hibridos if n in h.extracao]
+        if vals:
+            out[n] = (sum(vals) / len(vals), len(vals))
     return out

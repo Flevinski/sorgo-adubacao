@@ -66,7 +66,7 @@ Para incluir ou corrigir um híbrido, edite a planilha mantendo os nomes das col
 ## Fontes
 
 - **Exportação e extração do sorgo**: Coelho, A. M. *Extração, exportação e ciclagem de nutrientes por híbridos de sorgo granífero*. Embrapa Milho e Sorgo, Comunicado Técnico 258, 2023.
-- **Micronutrientes (B, Cu, Mn, Zn)**: dose = extração total do híbrido (catálogo, g/t) × produtividade esperada. Sem coeficiente do híbrido, usa a média da Embrapa (Coelho, 2023, CT 258, Tabela 2: Cu 66,68; Mn 632; Zn 386 g/ha para 6,53 t/ha). A Embrapa não publica extração de B para o sorgo nessas fontes: sem coeficiente do híbrido, B fica sem dose. Fe sem dose (Embrapa Cerrados, Doc. 80, não recomenda Fe no solo). A análise de solo é mostrada pela faixa adequada do Doc. 80, só como informação.
+- **Micronutrientes (B, Cu, Mn, Zn)**: dose = extração total do híbrido (catálogo, g/t) × produtividade esperada. Sem coeficiente do híbrido, usa a média da Embrapa (Coelho, 2023, CT 258, Tabela 2: Cu 66,68; Mn 632; Zn 386 g/ha para 6,53 t/ha). Sem referência da Embrapa (caso do B, que o CT 258 não traz), usa a média dos híbridos do catálogo que informam o coeficiente. Fe sem dose (Embrapa Cerrados, Doc. 80, não recomenda Fe no solo). A análise de solo é mostrada pela faixa adequada do Doc. 80, só como informação.
 - **Sistema MG (CFSEMG)**: Embrapa Milho e Sorgo, *Cultivo do Sorgo*, Sistema de Produção 2, 9ª ed., 2015 — classes de P e K, doses por faixa de produtividade, manutenção, −20 kg/ha de N após soja, Zn, S, critérios de gesso.
 - **Sistema Cerrado (P)**: Embrapa Cerrados, Comunicado Técnico 33 — classes de P, nível crítico, capacidade tampão e dose corretiva.
 - **Exportação de soja e milho**: Embrapa Cerrados CT 33 (P₂O₅) e Embrapa CT 142 (K₂O).

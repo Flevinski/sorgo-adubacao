@@ -1092,7 +1092,8 @@ e = Entrada(uf=uf, sistema=sis_escolha, epoca=epoca, argila=argila, extrator_p=e
             prod_antecessora=ya, p2o5_antecessora=pa, k2o_antecessora=ka,
             exp_p2o5_antecessora=epa if (ref or epa) else None, exp_k2o_antecessora=eka if (ref or eka) else None,
             sem_analise=sem_analise, fator_ph=fator_ph, analise_depois_antecessora=depois, aproveitamento_saldo=apr / 100, s_antecessora=s_ant, ajuste_n=n_adj,
-            exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {})
+            exportacao=hib.exportacao if hib else {}, extracao=hib.extracao if hib else {},
+            extracao_media_catalogo=micros.media_catalogo(cat_hib))
 r = recomendar(e)
 alvos = fertilizantes.Alvos(n_plantio=r.n_semeadura, n_cobertura=r.n_cobertura, p2o5=r.p2o5,
                             k2o_plantio=r.k2o_semeadura, k2o_cobertura=r.k2o_cobertura, s=r.s_kg_ha,
@@ -1226,14 +1227,14 @@ with t_rec:
            {"Nutriente": "S", "kg/ha": f"{r.s_kg_ha:.0f}", "Como foi definido": "30 kg/ha por ano, menos o da antecessora"}]
     for n, d in r.micros.items():
         como = (f"extração {d.coef_g_t:.1f} g/t ({d.origem}) × {prod:.2f} t/ha" if d.coef_g_t is not None
-                else "sem coeficiente do híbrido nem referência da Embrapa")
+                else "sem coeficiente no híbrido, na Embrapa e no catálogo")
         if d.teor is not None:
             como += f" · solo {d.teor:g} mg/dm³, {d.classe} (só informação)"
         tot.append({"Nutriente": n, "kg/ha": f"{d.dose:.2f}", "Como foi definido": como})
     st.dataframe(pd.DataFrame(tot), hide_index=True)
     fe_coef = (hib.extracao.get("Fe") if hib else None) or micros.EXTRACAO_EMBRAPA["Fe"]
     st.caption(f"Micronutrientes: dose = extração total do híbrido × produtividade; sem coeficiente do híbrido, média "
-               f"da Embrapa (Coelho, 2023, CT 258). Ferro sem dose (a Embrapa não recomenda Fe no solo); "
+               f"da Embrapa (Coelho, 2023, CT 258); sem ela (caso do B), média dos híbridos do catálogo. Ferro sem dose (a Embrapa não recomenda Fe no solo); "
                f"extração estimada {fe_coef * prod / 1000:.1f} kg/ha de Fe, só como informação.")
 
     st.markdown("**Produtos e doses (kg/ha)**")

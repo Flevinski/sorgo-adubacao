@@ -94,6 +94,8 @@ class Entrada:
     # Coeficientes do híbrido (kg/t). Nutriente ausente = padrão Embrapa.
     exportacao: dict = field(default_factory=dict)
     extracao: dict = field(default_factory=dict)
+    # Média de extração de micronutrientes do catálogo: nutriente -> (g/t, nº de híbridos)
+    extracao_media_catalogo: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -351,12 +353,11 @@ def recomendar(e: Entrada) -> Resultado:
         mem.append(f"S: {S_ANUAL:.0f} kg/ha por ano − {e.s_antecessora:g} aplicados na antecessora = {s:.0f} kg/ha "
                    "(premissa: a antecessora é do mesmo ano agrícola).")
     teores = {} if e.sem_analise else {"B": e.b, "Cu": e.cu, "Mn": e.mn, "Zn": e.zn}
-    mic = _micros.recomendar(teores, sis, y, e.extracao, e.exportacao)
+    mic = _micros.recomendar(teores, sis, y, e.extracao, e.exportacao, e.extracao_media_catalogo)
     for d in mic.values():
         if d.coef_g_t is None:
-            mem.append(f"{d.nutriente}: sem coeficiente do híbrido e sem referência de extração da Embrapa: sem dose.")
-            al.append(f"{d.nutriente}: o híbrido não tem coeficiente de extração e a Embrapa não publica esse valor "
-                      "para o sorgo; dose não calculada.")
+            mem.append(f"{d.nutriente}: sem coeficiente no híbrido, na Embrapa e no catálogo: sem dose.")
+            al.append(f"{d.nutriente}: sem coeficiente de extração no híbrido, na Embrapa e no catálogo; dose não calculada.")
         else:
             mem.append(f"{d.nutriente}: extração {d.coef_g_t:.1f} g/t ({d.origem}) × {y:.2f} t/ha = {d.dose:.3f} kg/ha.")
 

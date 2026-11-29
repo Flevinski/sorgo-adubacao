@@ -20,6 +20,17 @@ def test_sem_hibrido_usa_embrapa_ct258():
     assert "Fe" not in d
 
 
+def test_sem_embrapa_usa_media_do_catalogo():
+    from sorgo import hibridos
+    cat, _ = hibridos.carregar()
+    media = micros.media_catalogo(cat)
+    assert media["B"][0] == pytest.approx((18.51 + 16.7 + 20.3) / 3) and media["B"][1] == 3
+    d = micros.recomendar({}, "cerrado", 5.0, {}, {}, media)
+    assert d["B"].origem == "média de 3 híbridos do catálogo"
+    assert d["B"].dose == pytest.approx(media["B"][0] * 5 / 1000)
+    assert d["Zn"].origem == "Embrapa (CT 258)"  # Embrapa vem antes da média do catálogo
+
+
 def test_recomendar_traz_micros():
     r = recomendar(Entrada(zn=0.8, extracao={"Cu": 12.87, "B": 18.51}))
     assert r.micros["Cu"].dose == pytest.approx(12.87 * 5 / 1000)
